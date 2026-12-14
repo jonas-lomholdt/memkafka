@@ -268,7 +268,7 @@ fn next_topic_id(state: &CatalogState) -> Uuid {
     }
 }
 
-fn validate_name(name: &str) -> Result<(), TopicError> {
+pub(crate) fn validate_name(name: &str) -> Result<(), TopicError> {
     let valid = !name.is_empty()
         && name.len() <= 249
         && name != "."

@@ -25,7 +25,7 @@ cargo run -- --storage sqlite --data-dir ./artifacts/preprod \
   --retention-minutes 120 --max-storage-mb 2048
 ```
 
-Stop and restart with the same directory. One broker owns it at a time. SQLite defaults to 60 minutes and 512 MiB of encoded batches across all topics. The first limit reached evicts the oldest batches. Allow extra disk space for metadata and the write-ahead log. See the [Kubernetes example](#kubernetes-example-for-persistent-messages) for a persistent volume setup.
+Stop and restart with the same directory. One broker owns it at a time. SQLite defaults to 60 minutes and 512 MiB of encoded batches across all topics. Age and size limits apply independently. Allow extra disk space for metadata and the write-ahead log. See the [Kubernetes example](#kubernetes-example-for-persistent-messages) for a persistent volume setup.
 
 ## Run in Docker
 
@@ -61,9 +61,19 @@ docker run --rm \
   --kafka-advertised-address memkafka:9092
 ```
 
+### Reserve history for a topic
+
+Repeat `--topic-retention TOPIC:MINUTES:MIB` for exact topic names. For example, with `--max-storage-mb 2048 --retention-minutes 120 --topic-retention test-events:240:128`, MemKafka reserves 128 MiB for up to four hours of `test-events`. All other topics share 1,920 MiB for up to two hours. An unused reservation stays reserved. Duplicate names, zero limits or reservations that leave no shared space fail startup.
+
+Under size pressure the largest shared topics lose their oldest whole batches first. Only an explicit reservation isolates a topic from other traffic. An append larger than its entire budget fails. Age cleanup runs on startup and roughly every 15 seconds. Reducing limits can immediately discard older records on restart.
+
+**Compaction is unsupported.** MemKafka keeps repeated keys until whole batches expire. It rejects custom topic settings such as `cleanup.policy=compact`. Avoid using it for consumers that rebuild state from the [latest value per key](https://kafka.apache.org/43/design/design/). SQLite [reuses freed pages](https://www.sqlite.org/lang_vacuum.html), so expiry can leave the database file at its previous size.
+
+Opening a database from the first SQLite prototype upgrades it to format v2. The earlier prototype cannot reopen v2. If you need to roll back, keep a copy of the stopped broker's data directory before upgrading.
+
 ### Kubernetes example for persistent messages
 
-This example keeps up to **2 hours or 2 GiB** of encoded batches across all topics, whichever limit is reached first. Replace the image with a build from this branch. Use a storage class that supports [ReadWriteOncePod](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes) and mounts a block disk as a filesystem. Mount the whole data directory so the [SQLite write-ahead log](https://sqlite.org/wal.html) stays with the database.
+This example sets a **2 GiB** total budget and a two-hour default. It reserves 128 MiB for four hours of `test-events`. Replace or remove that example reservation as needed. Replace the image with a build from this branch. Use a storage class that supports [ReadWriteOncePod](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes) and mounts a block disk as a filesystem. Mount the whole data directory so the [SQLite write-ahead log](https://sqlite.org/wal.html) stays with the database.
 
 ```yaml
 apiVersion: v1
@@ -121,6 +131,7 @@ spec:
             - --data-dir=/data
             - --retention-minutes=120
             - --max-storage-mb=2048
+            - --topic-retention=test-events:240:128
           volumeMounts:
             - {name: data, mountPath: /data}
           readinessProbe:
@@ -135,6 +146,29 @@ spec:
 - **Rollouts** pause traffic. Keep the same claim and one replica. Enable producer acknowledgements and retries long enough for the new pod to start. Consumers rejoin and resume from committed offsets. Uncommitted records can replay.
 - **Access** is plaintext and unauthenticated. Restrict both ports to trusted clients using network policy. Same-namespace clients use `memkafka:9092` and `http://memkafka:8081`. Configure UI sign-in separately in the consuming project.
 - **Retention** uses broker ingest time, including downtime. Older batches can expire during a rollout. Check `/metrics` on port 8081 for retained bytes and evictions. Monitor free disk separately because indexes, metadata and the write-ahead log use extra space.
+
+### Monitoring and load testing
+
+Scrape `/metrics` on the Schema Registry port. Use `/health/ready` for readiness. In SQLite mode the following metrics help diagnose retention pressure.
+
+| Signal | How to interpret it |
+| --- | --- |
+| `memkafka_topic_retained_bytes`, `memkafka_topic_reserved_bytes`, `memkafka_shared_limit_bytes` | Compare occupancy to the topic reservation, or sum unreserved topics against the shared limit. |
+| `memkafka_topic_oldest_age_seconds`, `memkafka_topic_retention_seconds`, `memkafka_topic_evicted_batches_total` | Check actual history and evictions per topic. |
+| `memkafka_consumer_lag_records` | End offset minus committed offset, including records already evicted. |
+| `memkafka_consumer_time_to_expiry_seconds` | Age-based time left for the oldest retained unread batch. Size pressure can evict it sooner. Absent when caught up. |
+| `memkafka_consumer_expired_records` | A positive value means the committed offset is behind the retained start. Investigate gaps immediately. |
+| `memkafka_sqlite_files_bytes` | Combined file lengths for SQLite, WAL and shared memory. Includes reusable pages. |
+| `memkafka_volume_available_bytes`, `memkafka_volume_capacity_bytes` | Free space available to the broker and capacity of the mounted filesystem on Unix. |
+
+Consumer metrics use group, topic and partition labels and require a committed offset. They include inactive groups. Monitor the groups relevant to your test. A later offset reset and commit can clear an expired-record warning. Keep scrapes private because they expose topic and group names.
+
+To exercise two active groups and one deliberately stalled group on a temporary broker, use the .NET acceptance runner. The synthetic workload sends uncompressed 1, 4, 16 and 64 KiB payloads in bursts of 500, overflows a separate 2 MiB reservation and checks a quiet topic. Set the record count between 2 and 100,000.
+
+```bash
+cargo build --locked
+dotnet run --project tests/confluent -- --retention-load 62500
+```
 
 ## Aspire and mixed host/container clients
 
@@ -206,6 +240,7 @@ Point both host clients and container clients at `kafka.127.0.0.1.nip.io:9092`, 
 --data-dir <directory>                                         (required for SQLite)
 --retention-minutes <positive integer>                         (SQLite)
 --max-storage-mb <positive integer>                            (SQLite, MiB)
+--topic-retention <topic:minutes:MiB>                          (SQLite, repeatable)
 --log-level <error|warn|info|debug|trace>
 --quiet
 ```

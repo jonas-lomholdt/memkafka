@@ -8,7 +8,7 @@ use super::{
     AppendError, AppendResult, FetchError, FetchSnapshot, RECENT_APPEND_LIMIT, ValidatedBatch,
     assign_offsets, next_sequence, validate_sequences,
 };
-use crate::storage::{Database, trim_bytes};
+use crate::storage::{Database, make_room};
 
 #[derive(Debug, Clone)]
 pub(super) struct DiskLog {
@@ -171,7 +171,8 @@ impl DiskLog {
                 params![self.topic, self.part, producer, RECENT_APPEND_LIMIT as i64],
             )?;
         }
-        if batches.iter().map(|b| b.bytes.len() as i64).sum::<i64>() > self.db.budget {
+        let incoming = batches.iter().map(|b| b.bytes.len() as i64).sum::<i64>();
+        if !make_room(&tx, self.db.budget, &self.topic, incoming)? {
             return Ok(Err(AppendError::TooLarge));
         }
         for batch in assign_offsets(batches, base_offset) {
@@ -191,7 +192,6 @@ impl DiskLog {
             "INSERT OR REPLACE INTO watermarks VALUES(?,?,?)",
             params![self.topic, self.part, next],
         )?;
-        trim_bytes(&tx, self.db.budget)?;
         let (start_offset, _) = self.read_bounds(&tx)?;
         tx.commit()?;
         Ok(Ok(AppendResult {

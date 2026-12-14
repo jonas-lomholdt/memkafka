@@ -65,6 +65,10 @@ pub struct Cli {
     #[arg(long, requires = "data_dir", value_parser = clap::value_parser!(u32).range(1..))]
     max_storage_mb: Option<u32>,
 
+    /// Reserve MiB and set an independent age for one SQLite topic. Repeat for more topics.
+    #[arg(long, requires = "data_dir", value_name = "TOPIC:MINUTES:MIB")]
+    topic_retention: Vec<TopicRetention>,
+
     #[arg(long, value_enum, default_value_t = LogLevel::Info)]
     log_level: LogLevel,
 
@@ -84,6 +88,45 @@ pub struct StorageConfig {
     pub data_dir: Option<PathBuf>,
     pub retention_minutes: u32,
     pub max_storage_mb: u32,
+    pub topic_retention: Vec<TopicRetention>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TopicRetention {
+    pub topic: String,
+    pub minutes: NonZeroU32,
+    pub mib: NonZeroU32,
+}
+
+impl FromStr for TopicRetention {
+    type Err = ConfigError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let invalid = || {
+            ConfigError::new(
+                "expected TOPIC:MINUTES:MIB with a valid topic and two positive integers",
+            )
+        };
+        let mut fields = value.split(':');
+        let topic = fields.next().ok_or_else(invalid)?;
+        crate::broker::topics::validate_name(topic).map_err(|_| invalid())?;
+        let minutes = fields
+            .next()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(invalid)?;
+        let mib = fields
+            .next()
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(invalid)?;
+        if fields.next().is_some() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            topic: topic.to_owned(),
+            minutes,
+            mib,
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -277,6 +320,7 @@ impl From<Cli> for Config {
                 data_dir: cli.data_dir,
                 retention_minutes: cli.retention_minutes.unwrap_or(60),
                 max_storage_mb: cli.max_storage_mb.unwrap_or(512),
+                topic_retention: cli.topic_retention,
             },
             broker_id: 1,
             kafka_listeners,

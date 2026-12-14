@@ -18,6 +18,7 @@ impl Directory {
             data_dir: Some(self.0.clone()),
             retention_minutes: 1,
             max_storage_mb: 1,
+            topic_retention: Vec::new(),
         }
     }
 }
@@ -150,5 +151,179 @@ async fn restart_keeps_topic_ids_partition_counts_and_producer_allocation() {
     assert_eq!(
         after.producers().allocate().await.unwrap().producer_id,
         pid + 1
+    );
+}
+
+#[tokio::test]
+async fn reservations_and_shared_pressure_protect_quiet_topics_and_survive_reconfiguration() {
+    let dir = Directory::new();
+    let mut config = dir.config();
+    config.max_storage_mb = 2;
+    config
+        .topic_retention
+        .push("reserved:10:1".parse().unwrap());
+    let db = Database::open(config.clone()).await.unwrap();
+    let log = |name: &str| PartitionLog::persistent(db.clone(), name.into(), 0);
+    let reserved = log("reserved");
+    let quiet = log("quiet");
+    let hot = log("hot");
+    let large = batch(&[&"a".repeat(600_000)]);
+    quiet.append(batch(&["quiet"])).await.unwrap();
+    for _ in 0..3 {
+        reserved.append(large.clone()).await.unwrap();
+        hot.append(large.clone()).await.unwrap();
+    }
+    assert_eq!(quiet.bounds().await.unwrap(), (0, 1));
+    assert_eq!(hot.bounds().await.unwrap(), (2, 3));
+    assert_eq!(reserved.bounds().await.unwrap(), (2, 3));
+    let huge = batch(&[&"x".repeat(1_100_000)]);
+    assert_eq!(
+        reserved.append(huge.clone()).await,
+        Err(AppendError::TooLarge)
+    );
+    assert_eq!(hot.append(huge).await, Err(AppendError::TooLarge));
+    assert_eq!(hot.bounds().await.unwrap(), (2, 3));
+    db.run(|conn| {
+        conn.execute("UPDATE batches SET ingested=unixepoch()-90", [])?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    drop((hot, quiet, reserved, db));
+
+    let db = Database::open(config.clone()).await.unwrap();
+    let hot = PartitionLog::persistent(db.clone(), "hot".into(), 0);
+    let reserved = PartitionLog::persistent(db.clone(), "reserved".into(), 0);
+    assert_eq!(hot.bounds().await.unwrap(), (3, 3));
+    assert_eq!(reserved.bounds().await.unwrap(), (2, 3));
+    let metrics = db.metrics().await.unwrap();
+    assert!(metrics.contains("memkafka_topic_evicted_batches_total{topic=\"hot\"} 3\n"));
+    assert!(metrics.contains("memkafka_shared_limit_bytes 1048576\n"));
+    assert!(metrics.contains("memkafka_topic_reserved_bytes{topic=\"reserved\"} 1048576\n"));
+    drop((hot, reserved, db));
+
+    config.topic_retention.clear();
+    let db = Database::open(config).await.unwrap();
+    let reserved = PartitionLog::persistent(db, "reserved".into(), 0);
+    assert_eq!(reserved.bounds().await.unwrap(), (3, 3));
+}
+
+#[tokio::test]
+async fn invalid_rules_are_rejected_before_pruning() {
+    use crate::config::Cli;
+    use clap::Parser;
+    for rule in ["bad name:4:5", "a:1:0", "b:0:1", "c:1", "d:1:1:1"] {
+        assert!(
+            Cli::try_parse_from([
+                "memkafka",
+                "--storage",
+                "sqlite",
+                "--data-dir",
+                "unused",
+                "--topic-retention",
+                rule
+            ])
+            .is_err()
+        );
+    }
+    let dir = Directory::new();
+    let mut config = dir.config();
+    config.topic_retention.push("edi:60:1".parse().unwrap());
+    assert!(
+        Database::open(config.clone())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("leave space")
+    );
+    config.max_storage_mb = 4;
+    config.topic_retention.push("edi:10:2".parse().unwrap());
+    assert!(
+        Database::open(config)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("duplicate")
+    );
+}
+
+#[tokio::test]
+async fn upgrade_v1_preserves_data_and_reports_lag_expiry_and_disk_space() {
+    let dir = Directory::new();
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let original = batch(&["one", "two"]);
+    {
+        let conn = rusqlite::Connection::open(dir.0.join("memkafka.sqlite3")).unwrap();
+        conn.execute_batch(include_str!("../../../storage/schema.sql"))
+            .unwrap();
+        conn.execute("INSERT INTO batches(topic,part,base,last,ingested,data) VALUES('t',0,0,1,unixepoch(),?)",
+            [original.as_ref()]).unwrap();
+        conn.execute("INSERT INTO watermarks VALUES('t',0,2)", [])
+            .unwrap();
+        conn.execute("INSERT INTO offsets VALUES(?,'t',0,1,NULL)", ["g\"\\\n"])
+            .unwrap();
+    }
+    let db = Database::open(dir.config()).await.unwrap();
+    let log = PartitionLog::persistent(db.clone(), "t".into(), 0);
+    assert_eq!(log.fetch(0, 2048).await.unwrap().records, original);
+    let text = db.metrics().await.unwrap();
+    let labels = r#"{group="g\"\\\n",topic="t",partition="0"}"#;
+    assert!(
+        text.contains(&format!("memkafka_consumer_lag_records{labels} 1\n")),
+        "{text}"
+    );
+    assert!(text.contains(&format!("memkafka_consumer_expired_records{labels} 0\n")));
+    assert!(text.contains(&format!(
+        "memkafka_consumer_time_to_expiry_seconds{labels} "
+    )));
+    assert!(text.contains(&format!(
+        "memkafka_topic_retained_bytes{{topic=\"t\"}} {}\n",
+        original.len()
+    )));
+    assert!(text.contains("memkafka_sqlite_files_bytes "));
+    #[cfg(unix)]
+    assert!(text.contains("memkafka_volume_available_bytes "));
+    db.run(|conn| {
+        conn.execute("UPDATE batches SET ingested=unixepoch()-120", [])?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    db.prune().await.unwrap();
+    let text = db.metrics().await.unwrap();
+    assert!(text.contains(&format!("memkafka_consumer_expired_records{labels} 1\n")));
+    assert!(!text.contains("memkafka_consumer_time_to_expiry_seconds"));
+    assert!(text.contains("memkafka_topic_retained_bytes{topic=\"t\"} 0\n"));
+}
+
+#[tokio::test]
+async fn shrinking_the_shared_budget_on_reopen_trims_existing_batches() {
+    let dir = Directory::new();
+    let mut config = dir.config();
+    config.max_storage_mb = 3;
+    let db = Database::open(config.clone()).await.unwrap();
+    let shared = PartitionLog::persistent(db.clone(), "large".into(), 0);
+    let reserved = PartitionLog::persistent(db.clone(), "history".into(), 0);
+    let payload = batch(&[&"a".repeat(600_000)]);
+    for _ in 0..2 {
+        shared.append(payload.clone()).await.unwrap();
+        reserved.append(payload.clone()).await.unwrap();
+    }
+    drop((db, shared, reserved));
+
+    config.max_storage_mb = 2;
+    config.topic_retention.push("history:10:1".parse().unwrap());
+    let db = Database::open(config).await.unwrap();
+    for topic in ["large", "history"] {
+        let log = PartitionLog::persistent(db.clone(), topic.into(), 0);
+        assert_eq!(log.bounds().await.unwrap(), (1, 2));
+        assert_eq!(log.append(payload.clone()).await.unwrap().base_offset, 2);
+        assert_eq!(log.bounds().await.unwrap(), (2, 3));
+    }
+    assert!(
+        db.metrics()
+            .await
+            .unwrap()
+            .contains(&format!("memkafka_retained_bytes {}\n", payload.len() * 2))
     );
 }

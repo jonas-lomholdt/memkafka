@@ -14,6 +14,36 @@ using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
 
 var repositoryRoot = FindRepositoryRoot();
+if (args is ["--retention-load", ..])
+{
+    if (args.Length != 2 || !int.TryParse(args[1], out var count) || count is < 2 or > 100_000)
+        throw new ArgumentException("Expected --retention-load <2..100000>");
+    var dir = Directory.CreateTempSubdirectory("memkafka-load-");
+    try
+    {
+        var binary = Environment.GetEnvironmentVariable("MEMKAFKA_BINARY")
+            ?? Path.Combine(repositoryRoot, "target", "debug", OperatingSystem.IsWindows() ? "memkafka.exe" : "memkafka");
+        using var broker = StartMemKafka(binary, repositoryRoot, directory: dir.FullName,
+            extra: ["--topic-retention", "burst:5:2"]);
+        var output = new ProcessOutput(broker);
+        try
+        {
+            await RetentionLoad.Run(await output.ReadEndpointsAsync(), count);
+        }
+        finally
+        {
+            if (!broker.HasExited) broker.Kill(entireProcessTree: true);
+            await broker.WaitForExitAsync();
+            await output.CompleteAsync();
+        }
+    }
+    finally
+    {
+        dir.Delete(recursive: true);
+    }
+    return;
+}
+
 if (args is ["--persistence"])
 {
     await AssertPersistence(repositoryRoot);
@@ -285,7 +315,8 @@ static async Task AssertPersistence(string root)
 }
 
 static Process StartMemKafka(string binary, string workingDirectory,
-    string kafka = "127.0.0.1:0", string registry = "127.0.0.1:0", string? directory = null)
+    string kafka = "127.0.0.1:0", string registry = "127.0.0.1:0", string? directory = null,
+    string[]? extra = null)
 {
     var startInfo = new ProcessStartInfo(binary)
     {
@@ -306,6 +337,7 @@ static Process StartMemKafka(string binary, string workingDirectory,
         startInfo.ArgumentList.Add(directory);
     }
 
+    foreach (var argument in extra ?? []) startInfo.ArgumentList.Add(argument);
     return Process.Start(startInfo)
         ?? throw new InvalidOperationException("failed to start MemKafka");
 }

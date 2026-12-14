@@ -1,4 +1,9 @@
 //! Single-writer experimental storage. All database work runs off the async executor.
+mod metrics;
+mod retention;
+
+pub(crate) use retention::make_room;
+
 use std::{
     fs::{self, File},
     sync::{
@@ -20,6 +25,7 @@ pub(crate) struct Database {
     failed: Arc<AtomicBool>,
     pub(crate) budget: i64,
     age_seconds: i64,
+    dir: Arc<std::path::PathBuf>,
 }
 
 #[derive(Debug)]
@@ -33,6 +39,8 @@ impl Database {
         let dir = config
             .data_dir
             .context("--storage sqlite requires --data-dir")?;
+        let budget = i64::from(config.max_storage_mb) * 1024 * 1024;
+        let data_dir = Arc::new(dir.clone());
         let writer = tokio::task::spawn_blocking(move || -> Result<Writer> {
             fs::create_dir_all(&dir)?;
             let lease = File::options()
@@ -49,14 +57,18 @@ impl Database {
             ensure!(journal == "wal", "storage requires WAL support");
             conn.execute_batch("PRAGMA synchronous=FULL; PRAGMA secure_delete=FAST;")?;
             let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            match version {
-                0 => {
-                    let tx = conn.transaction()?;
+            ensure!(
+                (0..=2).contains(&version),
+                "unsupported storage schema version {version}"
+            );
+            retention::configure(&conn, &config.topic_retention, budget)?;
+            if version < 2 {
+                let tx = conn.transaction()?;
+                if version == 0 {
                     tx.execute_batch(include_str!("schema.sql"))?;
-                    tx.commit()?;
                 }
-                1 => {}
-                _ => anyhow::bail!("unsupported storage schema version {version}"),
+                tx.execute_batch(include_str!("topic_usage.sql"))?;
+                tx.commit()?;
             }
             Ok(Writer {
                 conn,
@@ -67,7 +79,8 @@ impl Database {
         let db = Self {
             inner: Arc::new(Mutex::new(writer)),
             failed: Arc::new(AtomicBool::new(false)),
-            budget: i64::from(config.max_storage_mb) * 1024 * 1024,
+            budget,
+            dir: data_dir,
             age_seconds: i64::from(config.retention_minutes) * 60,
         };
         db.prune().await?;
@@ -102,11 +115,7 @@ impl Database {
         let budget = self.budget;
         self.run(move |conn| {
             let tx = conn.transaction()?;
-            tx.execute(
-                "DELETE FROM batches WHERE ingested <= unixepoch() - ?1",
-                [age],
-            )?;
-            trim_bytes(&tx, budget)?;
+            retention::prune(&tx, age, budget)?;
             tx.commit()?;
             Ok(())
         })
@@ -121,44 +130,4 @@ impl Database {
             }
         }
     }
-
-    pub(crate) async fn metrics(&self) -> Result<String> {
-        let budget = self.budget;
-        self.run(move |conn| {
-            let (bytes, appended, evicted): (i64, i64, i64) = conn.query_row(
-                "SELECT retained_bytes, appended, evicted FROM meta WHERE id=1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
-            Ok(format!(
-                "memkafka_retained_bytes {bytes}\n\
-                 memkafka_retention_limit_bytes {budget}\n\
-                 memkafka_appended_batches_total {appended}\n\
-                 memkafka_evicted_batches_total {evicted}\n"
-            ))
-        })
-        .await
-    }
-}
-
-pub(crate) fn trim_bytes(conn: &Connection, budget: i64) -> Result<()> {
-    let used: i64 = conn.query_row("SELECT retained_bytes FROM meta WHERE id=1", [], |r| {
-        r.get(0)
-    })?;
-    if used > budget {
-        let mut excess = used - budget;
-        let mut stmt = conn.prepare_cached("SELECT id, length(data) FROM batches ORDER BY id")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            excess -= row.get::<_, i64>(1)?;
-            if excess <= 0 {
-                let cutoff: i64 = row.get(0)?;
-                drop(rows);
-                conn.execute("DELETE FROM batches WHERE id <= ?1", [cutoff])?;
-                return Ok(());
-            }
-        }
-        anyhow::bail!("stored byte count is inconsistent");
-    }
-    Ok(())
 }

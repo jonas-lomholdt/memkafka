@@ -107,6 +107,9 @@ jobs:
       - name: Verify SQLite crash recovery with live Confluent clients
         run: dotnet run --no-build --project tests/confluent -- --persistence
 
+      - name: Check SQLite retention with concurrent consumers and burst traffic
+        run: dotnet run --no-build --project tests/confluent -- --retention-load 2000
+
       - name: Run Confluent.Kafka 2.13.2 flow compatibility tests
         run: >-
           dotnet run --no-restore
