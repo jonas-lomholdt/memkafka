@@ -48,6 +48,7 @@ async fn produce_topic(
         {
             Ok(Some(_)) => None,
             Ok(None) => Some(ResponseError::UnknownTopicOrPartition),
+            Err(TopicError::Storage) => Some(ResponseError::KafkaStorageError),
             Err(TopicError::InvalidName) => Some(ResponseError::InvalidTopicException),
             Err(error) => unreachable!("topic lookup returned creation-only error: {error}"),
         }
@@ -88,7 +89,12 @@ async fn produce_partition(
         Err(AppendError::Malformed | AppendError::OffsetOverflow) => {
             return error_partition(request.index, ResponseError::CorruptMessage);
         }
-        Err(AppendError::OutOfOrderSequence) | Err(AppendError::DuplicateSequence) => {
+        Err(
+            AppendError::OutOfOrderSequence
+            | AppendError::DuplicateSequence
+            | AppendError::Storage
+            | AppendError::TooLarge,
+        ) => {
             unreachable!("record set inspection does not validate producer sequences");
         }
     };
@@ -105,7 +111,7 @@ async fn produce_partition(
             Err(ProducerError::InvalidProducerEpoch) => {
                 return error_partition(request.index, ResponseError::InvalidProducerEpoch);
             }
-            Err(ProducerError::IdExhausted) => {
+            Err(ProducerError::Storage | ProducerError::IdExhausted) => {
                 return error_partition(request.index, ResponseError::UnknownServerError);
             }
         }
@@ -120,13 +126,19 @@ async fn produce_partition(
                 .with_index(request.index)
                 .with_base_offset(result.base_offset)
                 .with_log_append_time_ms(-1)
-                .with_log_start_offset(0)
+                .with_log_start_offset(result.start_offset)
         }
         Err(AppendError::UnsupportedBatch) => {
             error_partition(request.index, ResponseError::UnsupportedForMessageFormat)
         }
         Err(AppendError::Malformed | AppendError::OffsetOverflow) => {
             error_partition(request.index, ResponseError::CorruptMessage)
+        }
+        Err(AppendError::Storage) => {
+            error_partition(request.index, ResponseError::KafkaStorageError)
+        }
+        Err(AppendError::TooLarge) => {
+            error_partition(request.index, ResponseError::MessageTooLarge)
         }
         Err(AppendError::OutOfOrderSequence) => {
             error_partition(request.index, ResponseError::OutOfOrderSequenceNumber)

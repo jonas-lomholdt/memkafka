@@ -14,8 +14,10 @@ axum = "0.8"
 bytes = "1"
 clap = { version = "4.5", features = ["derive"] }
 kafka-protocol = { path = "crates/kafka-protocol", version = "0.18.0-memkafka.1", default-features = false, features = ["broker", "client", "messages_enums"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11.3"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

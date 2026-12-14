@@ -99,6 +99,7 @@ fn success_result_with_partition_count(
 
 fn topic_error_result(name: TopicName, error: TopicError) -> CreatableTopicResult {
     let response_error = match error {
+        TopicError::Storage => ResponseError::KafkaStorageError,
         TopicError::AlreadyExists => ResponseError::TopicAlreadyExists,
         TopicError::InvalidName => ResponseError::InvalidTopicException,
         TopicError::InvalidPartitions => ResponseError::InvalidPartitions,

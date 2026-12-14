@@ -104,6 +104,9 @@ jobs:
           dotnet run --no-restore
           --project tests/confluent/MemKafka.Acceptance.csproj
 
+      - name: Verify SQLite crash recovery with live Confluent clients
+        run: dotnet run --no-build --project tests/confluent -- --persistence
+
       - name: Run Confluent.Kafka 2.13.2 flow compatibility tests
         run: >-
           dotnet run --no-restore

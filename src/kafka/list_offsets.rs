@@ -47,9 +47,12 @@ async fn partition_response(
         );
     };
 
+    let Ok((start, next)) = log.bounds().await else {
+        return error_partition(partition.partition_index, ResponseError::KafkaStorageError);
+    };
     let offset = match partition.timestamp {
-        -2 => 0,
-        -1 => log.next_offset().await,
+        -2 => start,
+        -1 => next,
         _ => {
             return error_partition(
                 partition.partition_index,

@@ -6,7 +6,7 @@ MemKafka is a fast, single-binary, in-memory Kafka-compatible broker for local d
 
 > **Tested clients** include Confluent.Kafka and Schema Registry Avro 2.16.0, Apache Kafka Java 4.4.0, rskafka 0.6.0, franz-go 1.22.4, and Kafbat UI 1.5.1. A separate Confluent.Kafka 2.13.2 suite covers forced topic creation and idempotent delivery.
 
-MemKafka is test infrastructure. It is not intended for production, and all state disappears when the process exits.
+MemKafka is test infrastructure. By default, all state disappears when the process exits. An [experimental SQLite mode](#try-a-restart-with-sqlite) keeps a short history across deployments using SQLite on a persistent volume.
 
 ## Run locally
 
@@ -17,6 +17,15 @@ cargo run
 ```
 
 When both listeners are ready, MemKafka prints one line containing their resolved addresses.
+
+### Try a restart with SQLite
+
+```bash
+cargo run -- --storage sqlite --data-dir ./artifacts/preprod \
+  --retention-minutes 120 --max-storage-mb 2048
+```
+
+Stop and restart with the same directory. One broker owns it at a time. SQLite defaults to 60 minutes and 512 MiB of encoded batches across all topics. The first limit reached evicts the oldest batches. Allow extra disk space for metadata and the write-ahead log. See the [Kubernetes example](#kubernetes-example-for-persistent-messages) for a persistent volume setup.
 
 ## Run in Docker
 
@@ -51,6 +60,81 @@ docker run --rm \
   --schema-registry-listen 0.0.0.0:8081 \
   --kafka-advertised-address memkafka:9092
 ```
+
+### Kubernetes example for persistent messages
+
+This example keeps up to **2 hours or 2 GiB** of encoded batches across all topics, whichever limit is reached first. Replace the image with a build from this branch. Use a storage class that supports [ReadWriteOncePod](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes) and mounts a block disk as a filesystem. Mount the whole data directory so the [SQLite write-ahead log](https://sqlite.org/wal.html) stays with the database.
+
+```yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: memkafka-data
+spec:
+  accessModes: [ReadWriteOncePod]
+  resources:
+    requests:
+      storage: 8Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memkafka
+spec:
+  type: ClusterIP
+  selector:
+    app: memkafka
+  ports:
+    - {name: kafka, port: 9092}
+    - {name: registry, port: 8081}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memkafka
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: memkafka
+  template:
+    metadata:
+      labels:
+        app: memkafka
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: broker
+          image: registry.example.com/memkafka:preprod
+          args:
+            - --kafka-listen=0.0.0.0:9092
+            - --kafka-advertised-address=memkafka:9092
+            - --schema-registry-listen=0.0.0.0:8081
+            - --storage=sqlite
+            - --data-dir=/data
+            - --retention-minutes=120
+            - --max-storage-mb=2048
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: 8081}
+            periodSeconds: 2
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: memkafka-data
+```
+
+- **Rollouts** pause traffic. Keep the same claim and one replica. Enable producer acknowledgements and retries long enough for the new pod to start. Consumers rejoin and resume from committed offsets. Uncommitted records can replay.
+- **Access** is plaintext and unauthenticated. Restrict both ports to trusted clients using network policy. Same-namespace clients use `memkafka:9092` and `http://memkafka:8081`. Configure UI sign-in separately in the consuming project.
+- **Retention** uses broker ingest time, including downtime. Older batches can expire during a rollout. Check `/metrics` on port 8081 for retained bytes and evictions. Monitor free disk separately because indexes, metadata and the write-ahead log use extra space.
 
 ## Aspire and mixed host/container clients
 
@@ -106,7 +190,7 @@ Point both host clients and container clients at `kafka.127.0.0.1.nip.io:9092`, 
 | Auto-create topics | `true` |
 | Force consumer topic creation | `false` |
 | Default partitions | `2` |
-| Storage | Memory only |
+| Storage | Memory |
 
 ## CLI
 
@@ -118,6 +202,10 @@ Point both host clients and container clients at `kafka.127.0.0.1.nip.io:9092`, 
 --auto-create-topics <true|false>
 --force-auto-create-topics <true|false>
 --default-partitions <positive integer>
+--storage <memory|sqlite>
+--data-dir <directory>                                         (required for SQLite)
+--retention-minutes <positive integer>                         (SQLite)
+--max-storage-mb <positive integer>                            (SQLite, MiB)
 --log-level <error|warn|info|debug|trace>
 --quiet
 ```
@@ -173,7 +261,7 @@ The current black-box suite passes independently with Confluent.Kafka 2.16.0, Ap
 
 The Apache Kafka Java 4.4.0 suite additionally calls the real `Admin.describeCluster()` API, creates two topics, and verifies that CreateTopics, ListTopics, and DescribeTopics all report the same non-zero UUID for each topic. It sets a two-partition response limit while describing five partitions across those topics, proving that `DescribeTopicPartitions` pagination is transparent to the public Admin API.
 
-Topic UUIDs are stable for the lifetime of one MemKafka process. Because the catalog is memory-only, UUIDs intentionally change after restart; they are identities for one broker lifetime, not persisted identities.
+Topic UUIDs are stable for one process in memory mode and survive restarts in SQLite mode.
 
 Both .NET suites check the actual record format and codec selected by librdkafka. They round-trip keys, values, binary headers and timestamps with no compression, gzip, Snappy, LZ4 and Zstandard. The 2.16.0 suite also verifies that `admin.ClusterId(timeout)` returns `memkafka`.
 
@@ -187,7 +275,7 @@ The pinned Kafbat UI v1.5.1 suite keeps its cluster online with an active consum
 
 For Schema Registry interoperability, MemKafka exposes `GET /schemas/ids/{id}/versions` and returns every subject/version pair associated with that global schema ID. Unknown IDs return Confluent error `40403`.
 
-MemKafka supports non-transactional idempotent production: it allocates process-local producer IDs at epoch `0`, validates producer identity and per-partition sequence numbers, and deduplicates exact recent retries without appending them again.
+MemKafka supports non-transactional idempotent production. It allocates producer IDs at epoch `0`, validates producer identity and per-partition sequence numbers, and deduplicates exact recent retries. SQLite preserves producer IDs and the five most recent append receipts per producer and partition.
 
 The broker currently advertises `Produce 7`, `Fetch 4-10`, `ListOffsets 3`, `Metadata 4-13`, `ApiVersions 3-4`, `CreateTopics 4-7`, `FindCoordinator 2`, `JoinGroup 5`, `SyncGroup 3`, `Heartbeat 3`, `LeaveGroup 1-3`, `OffsetCommit 7`, `OffsetFetch 5`, `ListGroups 0`, `DescribeGroups 0`, `InitProducerId 0`, read-only `DescribeConfigs 1`, `DescribeCluster 2`, and `DescribeTopicPartitions 0`.
 
@@ -205,9 +293,9 @@ See the [Kafka API parity roadmap](docs/kafka-api-parity-roadmap.md) for the Kaf
 
 CI runs both .NET suites against native and Docker brokers. The 2.13.2 suite requires `--force-auto-create-topics true` when you supply an external broker via `MEMKAFKA_BOOTSTRAP_SERVERS`. CI also runs Java 25, Rust, Go 1.27, and Kafbat UI suites against the image.
 
-MemKafka excludes persistence, replication, transactional IDs, transactional and control batches, transactions, exactly-once semantics, producer epoch recovery, authentication, TLS, retention, topic deletion, Protobuf, and JSON Schema.
+MemKafka excludes replication, transactional IDs, transactional and control batches, transactions, exactly-once semantics, producer epoch recovery, broker authentication, TLS, topic deletion, Protobuf, and JSON Schema.
 
-The at-least-once guarantee applies only to acknowledged records while the MemKafka process remains running. It intentionally permits duplicate delivery after an unknown Produce outcome and does not imply durability across shutdown. `acks=0` is supported but is outside that guarantee. Automatic and explicit commits retain consumer progress only until MemKafka exits.
+Memory mode retains acknowledged records and committed offsets only until the process exits. In SQLite mode the broker commits writes before acknowledging them. Retained records, committed offsets and schemas survive a restart on the same volume. Clients must reconnect and consumers rejoin. Uncommitted work can replay, and a producer may retry after an unknown outcome. Use acknowledgements for restart tests. `acks=0` has no delivery guarantee.
 
 See the [v0.1 design specification](docs/2026-08-26-memkafka-design.md) for the exact acceptance contract and exclusions.
 

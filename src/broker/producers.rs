@@ -1,6 +1,8 @@
-use std::{collections::HashMap, error::Error, fmt, sync::Arc};
+use std::{error::Error, fmt, sync::Arc};
 
-use tokio::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use crate::storage::Database;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ProducerIdentity {
@@ -10,6 +12,7 @@ pub(crate) struct ProducerIdentity {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerError {
+    Storage,
     IdExhausted,
     UnknownProducerId,
     InvalidProducerEpoch,
@@ -18,6 +21,7 @@ pub(crate) enum ProducerError {
 impl fmt::Display for ProducerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Storage => "storage unavailable",
             Self::IdExhausted => "producer ID space exhausted",
             Self::UnknownProducerId => "unknown producer ID",
             Self::InvalidProducerEpoch => "invalid producer epoch",
@@ -27,35 +31,51 @@ impl fmt::Display for ProducerError {
 
 impl Error for ProducerError {}
 
+// IDs are contiguous and the only supported epoch is zero.
 #[derive(Clone, Debug)]
 pub(crate) struct ProducerCoordinator {
-    inner: Arc<Mutex<ProducerCoordinatorInner>>,
-}
-
-#[derive(Debug)]
-struct ProducerCoordinatorInner {
-    next_id: i64,
-    epochs: HashMap<i64, i16>,
+    highest: Arc<AtomicI64>,
+    db: Option<Database>,
 }
 
 impl ProducerCoordinator {
     pub(crate) fn new() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(ProducerCoordinatorInner {
-                next_id: 0,
-                epochs: HashMap::new(),
-            })),
+            highest: Arc::default(),
+            db: None,
         }
     }
 
+    pub(crate) async fn restore(&mut self, db: Database) -> anyhow::Result<()> {
+        let last = db
+            .run(|conn| Ok(conn.query_row("SELECT producer_id FROM meta", [], |row| row.get(0))?))
+            .await?;
+        self.highest.store(last, Ordering::Release);
+        self.db = Some(db);
+        Ok(())
+    }
+
     pub(crate) async fn allocate(&self) -> Result<ProducerIdentity, ProducerError> {
-        let mut inner = self.inner.lock().await;
-        let producer_id = inner
-            .next_id
-            .checked_add(1)
-            .ok_or(ProducerError::IdExhausted)?;
-        inner.next_id = producer_id;
-        inner.epochs.insert(producer_id, 0);
+        let producer_id = if let Some(db) = &self.db {
+            let highest = self.highest.clone();
+            db.run(move |conn| {
+                let id: i64 = conn.query_row(
+                    "UPDATE meta SET producer_id=producer_id+1
+                     WHERE producer_id < ?1 RETURNING producer_id",
+                    [i64::MAX],
+                    |row| row.get(0),
+                )?;
+                highest.store(id, Ordering::Release);
+                Ok(id)
+            })
+            .await
+            .map_err(|_| ProducerError::Storage)?
+        } else {
+            self.highest
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_add(1))
+                .map_err(|_| ProducerError::IdExhausted)?
+                + 1
+        };
         Ok(ProducerIdentity {
             producer_id,
             producer_epoch: 0,
@@ -67,11 +87,12 @@ impl ProducerCoordinator {
         producer_id: i64,
         producer_epoch: i16,
     ) -> Result<(), ProducerError> {
-        let inner = self.inner.lock().await;
-        match inner.epochs.get(&producer_id) {
-            None => Err(ProducerError::UnknownProducerId),
-            Some(expected_epoch) if *expected_epoch == producer_epoch => Ok(()),
-            Some(_) => Err(ProducerError::InvalidProducerEpoch),
+        if producer_id < 1 || producer_id > self.highest.load(Ordering::Acquire) {
+            Err(ProducerError::UnknownProducerId)
+        } else if producer_epoch != 0 {
+            Err(ProducerError::InvalidProducerEpoch)
+        } else {
+            Ok(())
         }
     }
 }

@@ -634,3 +634,9 @@ Implementation must not expand v0.1 merely to imitate Kafka internals. New behav
 It could be fun to add a small set of useful benchmarks at the bottom of the README after v0.1. This is not a completion requirement.
 
 One useful comparison would measure container startup-to-readiness time for Kafka plus Schema Registry versus MemKafka. Any published result should name the images and versions, define readiness consistently, describe the machine and cold/warm-cache conditions, and include enough repeated runs to avoid presenting a one-off timing as representative.
+
+## 16. Opt-in preprod experiment (2026-12-14)
+
+The v0.1 defaults and exclusions above continue to apply to memory mode. On this experimental branch only, `--storage sqlite` with `--data-dir` enables a single durable broker. Persist topic identities, raw partition batches, offset watermarks, producer IDs and the five-append retry window, committed group offsets and Avro mappings. A successful write requires a committed SQLite transaction. On restart recover before readiness and require live consumers to rejoin.
+
+Use broker ingest time and a global encoded batch budget, configurable in minutes and MiB. Evict whole batches in append order, keep offsets monotonic even for empty logs, and reject reads below the retained start. The size budget excludes metadata, SQLite overhead and WAL. No replication, transactional Kafka or network authentication is implied. Kafbat handles human sign-in separately. Run one broker per persistent block volume on a restricted network.

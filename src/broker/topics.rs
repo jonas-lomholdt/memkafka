@@ -10,6 +10,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use super::partition::PartitionLog;
+use crate::storage::Database;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TopicMetadata {
@@ -20,6 +21,7 @@ pub struct TopicMetadata {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TopicError {
+    Storage,
     AlreadyExists,
     InvalidName,
     InvalidPartitions,
@@ -29,6 +31,7 @@ pub enum TopicError {
 impl fmt::Display for TopicError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Storage => "storage unavailable",
             Self::AlreadyExists => "topic already exists",
             Self::InvalidName => "invalid topic name",
             Self::InvalidPartitions => "partition count must be positive",
@@ -41,6 +44,7 @@ impl Error for TopicError {}
 
 #[derive(Clone, Debug)]
 pub struct TopicCatalog {
+    db: Option<Database>,
     default_partitions: NonZeroU32,
     state: Arc<RwLock<CatalogState>>,
 }
@@ -58,9 +62,14 @@ struct TopicEntry {
 }
 
 impl TopicEntry {
-    fn new(metadata: TopicMetadata) -> Self {
+    fn new(metadata: TopicMetadata, db: Option<&Database>) -> Self {
         let partitions = (0..metadata.partition_count)
-            .map(|_| Arc::new(PartitionLog::default()))
+            .map(|part| {
+                Arc::new(match db {
+                    Some(db) => PartitionLog::persistent(db.clone(), metadata.name.clone(), part),
+                    None => PartitionLog::default(),
+                })
+            })
             .collect();
         Self {
             metadata,
@@ -72,9 +81,62 @@ impl TopicEntry {
 impl TopicCatalog {
     pub fn new(default_partitions: NonZeroU32) -> Self {
         Self {
+            db: None,
             default_partitions,
             state: Arc::new(RwLock::new(CatalogState::default())),
         }
+    }
+
+    pub(crate) async fn restore(&mut self, db: Database) -> anyhow::Result<()> {
+        let storage = db.clone();
+        let topics = db
+            .run(move |conn| {
+                let mut rows = conn.prepare("SELECT name,uuid,partitions FROM topics")?;
+                let mut state = CatalogState::default();
+                let mut cursor = rows.query([])?;
+                while let Some(row) = cursor.next()? {
+                    let topic = TopicMetadata {
+                        name: row.get(0)?,
+                        id: Uuid::parse_str(row.get_ref(1)?.as_str()?)?,
+                        partition_count: row.get(2)?,
+                    };
+                    state.insert(topic, Some(&storage));
+                }
+                Ok(state)
+            })
+            .await?;
+        self.state = Arc::new(RwLock::new(topics));
+        self.db = Some(db);
+        Ok(())
+    }
+
+    async fn insert(
+        &self,
+        mut state: tokio::sync::OwnedRwLockWriteGuard<CatalogState>,
+        name: &str,
+        partition_count: u32,
+    ) -> Result<TopicMetadata, TopicError> {
+        let topic = TopicMetadata {
+            id: next_topic_id(&state),
+            name: name.to_owned(),
+            partition_count,
+        };
+        if let Some(db) = self.db.clone() {
+            return db
+                .clone()
+                .run(move |conn| {
+                    conn.execute(
+                        "INSERT INTO topics VALUES(?,?,?)",
+                        rusqlite::params![topic.name, topic.id.to_string(), topic.partition_count],
+                    )?;
+                    state.insert(topic.clone(), Some(&db));
+                    Ok(topic)
+                })
+                .await
+                .map_err(|_| TopicError::Storage);
+        }
+        state.insert(topic.clone(), None);
+        Ok(topic)
     }
 
     pub async fn create_explicit(
@@ -83,12 +145,12 @@ impl TopicCatalog {
         partitions: i32,
         replication_factor: i16,
     ) -> Result<TopicMetadata, TopicError> {
-        let mut state = self.state.write().await;
+        let state = self.state.clone().write_owned().await;
         let partition_count = validate_explicit_definition(name, partitions, replication_factor)?;
         if state.topics_by_name.contains_key(name) {
             return Err(TopicError::AlreadyExists);
         }
-        Ok(insert_topic(&mut state, name, partition_count))
+        self.insert(state, name, partition_count).await
     }
 
     pub async fn validate_explicit(
@@ -139,11 +201,13 @@ impl TopicCatalog {
             return Ok(None);
         }
 
-        let mut state = self.state.write().await;
+        let state = self.state.clone().write_owned().await;
         if let Some(entry) = state.topics_by_name.get(name) {
             return Ok(Some(entry.metadata.clone()));
         }
-        let metadata = insert_topic(&mut state, name, self.default_partitions.get());
+        let metadata = self
+            .insert(state, name, self.default_partitions.get())
+            .await?;
         Ok(Some(metadata))
     }
 
@@ -187,17 +251,12 @@ fn validate_explicit_definition(
     Ok(partition_count)
 }
 
-fn insert_topic(state: &mut CatalogState, name: &str, partition_count: u32) -> TopicMetadata {
-    let metadata = TopicMetadata {
-        id: next_topic_id(state),
-        name: name.to_owned(),
-        partition_count,
-    };
-    state
-        .topics_by_name
-        .insert(name.to_owned(), TopicEntry::new(metadata.clone()));
-    state.names_by_id.insert(metadata.id, name.to_owned());
-    metadata
+impl CatalogState {
+    fn insert(&mut self, topic: TopicMetadata, db: Option<&Database>) {
+        self.names_by_id.insert(topic.id, topic.name.clone());
+        self.topics_by_name
+            .insert(topic.name.clone(), TopicEntry::new(topic, db));
+    }
 }
 
 fn next_topic_id(state: &CatalogState) -> Uuid {

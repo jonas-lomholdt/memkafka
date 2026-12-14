@@ -2,6 +2,7 @@ use std::{
     fmt,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     num::NonZeroU32,
+    path::PathBuf,
     str::FromStr,
 };
 
@@ -49,11 +50,40 @@ pub struct Cli {
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..))]
     default_partitions: u32,
 
+    /// SQLite is experimental and requires a private persistent directory.
+    #[arg(long, value_enum, default_value_t = Storage::Memory)]
+    storage: Storage,
+
+    #[arg(long, required_if_eq("storage", "sqlite"))]
+    data_dir: Option<PathBuf>,
+
+    /// Maximum age of retained batches in SQLite mode.
+    #[arg(long, requires = "data_dir", value_parser = clap::value_parser!(u32).range(1..))]
+    retention_minutes: Option<u32>,
+
+    /// Global encoded batch budget in MiB, excluding database overhead.
+    #[arg(long, requires = "data_dir", value_parser = clap::value_parser!(u32).range(1..))]
+    max_storage_mb: Option<u32>,
+
     #[arg(long, value_enum, default_value_t = LogLevel::Info)]
     log_level: LogLevel,
 
     #[arg(long)]
     quiet: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
+pub enum Storage {
+    Memory,
+    Sqlite,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StorageConfig {
+    pub mode: Storage,
+    pub data_dir: Option<PathBuf>,
+    pub retention_minutes: u32,
+    pub max_storage_mb: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -216,6 +246,7 @@ impl FromStr for KafkaListener {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
+    pub storage: StorageConfig,
     pub broker_id: i32,
     pub kafka_listeners: Vec<KafkaListener>,
     pub schema_registry_listen: SocketAddr,
@@ -241,6 +272,12 @@ impl From<Cli> for Config {
         };
 
         Self {
+            storage: StorageConfig {
+                mode: cli.storage,
+                data_dir: cli.data_dir,
+                retention_minutes: cli.retention_minutes.unwrap_or(60),
+                max_storage_mb: cli.max_storage_mb.unwrap_or(512),
+            },
             broker_id: 1,
             kafka_listeners,
             schema_registry_listen: cli.schema_registry_listen,

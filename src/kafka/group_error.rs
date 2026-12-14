@@ -4,6 +4,7 @@ use crate::broker::groups::GroupError;
 
 pub(crate) fn response_error(error: GroupError) -> ResponseError {
     match error {
+        GroupError::Storage => ResponseError::KafkaStorageError,
         GroupError::UnknownMemberId => ResponseError::UnknownMemberId,
         GroupError::IllegalGeneration => ResponseError::IllegalGeneration,
         GroupError::RebalanceInProgress => ResponseError::RebalanceInProgress,

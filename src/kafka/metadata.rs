@@ -98,6 +98,18 @@ async fn topics_for_request(
                 .await
             {
                 Ok(_) | Err(TopicError::InvalidName) => {}
+                Err(TopicError::Storage) => {
+                    return requested
+                        .iter()
+                        .map(|t| {
+                            error_topic(
+                                t.name.clone(),
+                                Uuid::nil(),
+                                ResponseError::KafkaStorageError,
+                            )
+                        })
+                        .collect();
+                }
                 Err(error) => {
                     unreachable!(
                         "automatic topic creation returned an explicit-only error: {error}"

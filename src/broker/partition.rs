@@ -8,6 +8,8 @@ use bytes::{Bytes, BytesMut};
 use kafka_protocol::records::{NO_PRODUCER_EPOCH, NO_PRODUCER_ID, NO_SEQUENCE, RecordBatchDecoder};
 use tokio::sync::Mutex;
 
+mod disk;
+
 const FIXED_BATCH_SIZE: usize = 61;
 const BATCH_LENGTH_OFFSET: usize = 8;
 const MAGIC_OFFSET: usize = 16;
@@ -19,6 +21,8 @@ const SEQUENCE_MODULUS: i64 = i32::MAX as i64 + 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AppendError {
+    Storage,
+    TooLarge,
     Malformed,
     UnsupportedBatch,
     OffsetOverflow,
@@ -29,6 +33,8 @@ pub(crate) enum AppendError {
 impl fmt::Display for AppendError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Storage => "storage unavailable",
+            Self::TooLarge => "record set exceeds storage budget",
             Self::Malformed => "malformed record batch",
             Self::UnsupportedBatch => "unsupported record batch",
             Self::OffsetOverflow => "partition offset overflow",
@@ -42,12 +48,16 @@ impl Error for AppendError {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FetchError {
+    Storage,
     OutOfRange,
 }
 
 impl fmt::Display for FetchError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("fetch offset is outside the partition log")
+        formatter.write_str(match self {
+            Self::OutOfRange => "fetch offset is outside the partition log",
+            Self::Storage => "storage unavailable",
+        })
     }
 }
 
@@ -55,6 +65,7 @@ impl Error for FetchError {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct AppendResult {
+    pub(crate) start_offset: i64,
     pub(crate) base_offset: i64,
     pub(crate) last_offset: i64,
     pub(crate) record_count: i32,
@@ -69,12 +80,14 @@ pub(crate) struct RecordSetProducer {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct FetchSnapshot {
+    pub(crate) start_offset: i64,
     pub(crate) records: Bytes,
     pub(crate) high_watermark: i64,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct PartitionLog {
+    disk: Option<disk::DiskLog>,
     inner: Mutex<PartitionLogInner>,
 }
 
@@ -127,8 +140,25 @@ struct ValidatedBatch {
 }
 
 impl PartitionLog {
+    pub(super) fn persistent(db: crate::storage::Database, topic: String, partition: u32) -> Self {
+        Self {
+            disk: Some(disk::DiskLog::new(db, topic, partition)),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) async fn bounds(&self) -> Result<(i64, i64), FetchError> {
+        match &self.disk {
+            Some(log) => log.bounds().await,
+            None => Ok((0, self.inner.lock().await.next_offset)),
+        }
+    }
+
     pub(crate) async fn append(&self, records: Bytes) -> Result<AppendResult, AppendError> {
         let validated = validate_record_set(records)?;
+        if let Some(log) = &self.disk {
+            return log.append(validated).await;
+        }
         let total_record_count = validated.iter().try_fold(0_i32, |total, batch| {
             total
                 .checked_add(batch.record_count)
@@ -187,23 +217,9 @@ impl PartitionLog {
             .checked_add(i64::from(total_record_count))
             .ok_or(AppendError::OffsetOverflow)?;
         let last_offset = next_offset - 1;
-        let mut assigned_offset = base_offset;
-        let mut stored = Vec::with_capacity(validated.len());
-
-        for batch in validated {
-            let batch_last_offset = assigned_offset + i64::from(batch.record_count) - 1;
-            let mut bytes = BytesMut::from(batch.bytes.as_ref());
-            bytes[..8].copy_from_slice(&assigned_offset.to_be_bytes());
-            stored.push(StoredBatch {
-                base_offset: assigned_offset,
-                last_offset: batch_last_offset,
-                record_count: batch.record_count,
-                bytes: bytes.freeze(),
-            });
-            assigned_offset = batch_last_offset + 1;
-        }
-
+        let stored = assign_offsets(validated, base_offset);
         let result = AppendResult {
+            start_offset: 0,
             base_offset,
             last_offset,
             record_count: total_record_count,
@@ -241,6 +257,9 @@ impl PartitionLog {
         offset: i64,
         partition_max_bytes: usize,
     ) -> Result<FetchSnapshot, FetchError> {
+        if let Some(log) = &self.disk {
+            return log.fetch(offset, partition_max_bytes).await;
+        }
         let inner = self.inner.lock().await;
         if offset < 0 || offset > inner.next_offset {
             return Err(FetchError::OutOfRange);
@@ -267,14 +286,36 @@ impl PartitionLog {
         }
 
         Ok(FetchSnapshot {
+            start_offset: 0,
             records: records.freeze(),
             high_watermark: inner.next_offset,
         })
     }
 
+    #[cfg(test)]
     pub(crate) async fn next_offset(&self) -> i64 {
-        self.inner.lock().await.next_offset
+        self.bounds().await.expect("read partition bounds").1
     }
+}
+
+fn assign_offsets(validated: Vec<ValidatedBatch>, base_offset: i64) -> Vec<StoredBatch> {
+    let mut assigned_offset = base_offset;
+    let mut stored = Vec::with_capacity(validated.len());
+
+    for batch in validated {
+        let batch_last_offset = assigned_offset + i64::from(batch.record_count) - 1;
+        let mut bytes = BytesMut::from(batch.bytes.as_ref());
+        bytes[..8].copy_from_slice(&assigned_offset.to_be_bytes());
+        stored.push(StoredBatch {
+            base_offset: assigned_offset,
+            last_offset: batch_last_offset,
+            record_count: batch.record_count,
+            bytes: bytes.freeze(),
+        });
+        assigned_offset = batch_last_offset + 1;
+    }
+
+    stored
 }
 
 pub(crate) fn record_set_producer(
@@ -431,6 +472,8 @@ mod tests {
         AppendError, FetchError, PartitionLog, ProducerPartitionState, RecordSetProducer,
         record_set_producer,
     };
+
+    mod sqlite;
 
     #[tokio::test]
     async fn appends_batches_with_contiguous_offsets_and_fetches_in_order() {

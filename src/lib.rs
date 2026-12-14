@@ -6,3 +6,4 @@ pub mod kafka;
 pub mod logging;
 pub mod schema_registry;
 pub mod server;
+mod storage;

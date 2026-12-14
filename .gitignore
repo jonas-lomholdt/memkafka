@@ -9,3 +9,5 @@
 .env.*
 !.env.example
 *.log
+memkafka.sqlite3*
+memkafka.lock

@@ -128,7 +128,7 @@ where
             .collect(),
         schema_registry_address,
     );
-    let broker = BrokerState::new(
+    let mut broker = BrokerState::new(
         config.broker_id,
         config.auto_create_topics,
         config.force_auto_create_topics,
@@ -137,6 +137,21 @@ where
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let mut servers = JoinSet::new();
+    let mut registry = Registry::new();
+    match config.storage.mode {
+        crate::config::Storage::Memory if config.storage.data_dir.is_some() => {
+            anyhow::bail!("--data-dir requires --storage sqlite")
+        }
+        crate::config::Storage::Memory => {}
+        crate::config::Storage::Sqlite => {
+            let db = crate::storage::Database::open(config.storage)
+                .await
+                .context("open SQLite storage")?;
+            broker.restore(db.clone()).await?;
+            registry.restore(db.clone()).await?;
+            servers.spawn(db.maintain(shutdown_rx.clone()));
+        }
+    }
     for (listener, bound) in kafka_listeners {
         servers.spawn(run_kafka_listener(
             listener,
@@ -146,7 +161,7 @@ where
     }
     servers.spawn(run_schema_registry_listener(
         schema_registry_listener,
-        Registry::new(),
+        registry,
         shutdown_rx,
     ));
 

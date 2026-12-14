@@ -14,6 +14,7 @@ use tokio::{
 
 #[derive(Clone, Debug)]
 pub(crate) struct GroupCoordinator {
+    db: Option<crate::storage::Database>,
     inner: Arc<CoordinatorInner>,
 }
 
@@ -172,6 +173,7 @@ struct StoredOffset {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum GroupError {
+    Storage,
     UnknownMemberId,
     IllegalGeneration,
     RebalanceInProgress,
@@ -182,12 +184,47 @@ pub(crate) enum GroupError {
 impl GroupCoordinator {
     pub(crate) fn new() -> Self {
         Self {
+            db: None,
             inner: Arc::new(CoordinatorInner {
                 groups: RwLock::new(HashMap::new()),
                 pending_member_ids: Mutex::new(HashSet::new()),
                 next_member_id: AtomicU64::new(1),
             }),
         }
+    }
+
+    pub(crate) async fn restore(&mut self, db: crate::storage::Database) -> anyhow::Result<()> {
+        let offsets = db
+            .run(|conn| {
+                let mut stmt =
+                    conn.prepare("SELECT group_id,topic,part,committed,metadata FROM offsets")?;
+                Ok(stmt
+                    .query_map([], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            TopicPartition {
+                                topic: row.get(1)?,
+                                partition: row.get(2)?,
+                            },
+                            StoredOffset {
+                                offset: row.get(3)?,
+                                metadata: row.get(4)?,
+                            },
+                        ))
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?)
+            })
+            .await?;
+        for (id, key, value) in offsets {
+            self.group_or_insert(&id)
+                .await
+                .lock()
+                .await
+                .committed_offsets
+                .insert(key, value);
+        }
+        self.db = Some(db);
+        Ok(())
     }
 
     pub(crate) async fn list(&self) -> Vec<GroupSummary> {
@@ -614,21 +651,31 @@ impl GroupCoordinator {
             .group(group_id)
             .await
             .ok_or(GroupError::UnknownMemberId)?;
-        let mut group = group.lock().await;
+        let mut group = group.lock_owned().await;
         expire_stale_members(&mut group, Instant::now(), group_id, None);
         validate_member_and_generation(&group, generation_id, member_id)?;
         if group.state != GroupState::Stable {
             return Err(GroupError::RebalanceInProgress);
         }
-        for offset in offsets {
-            group.committed_offsets.insert(
-                TopicPartition::new(offset.topic, offset.partition),
-                StoredOffset {
-                    offset: offset.offset,
-                    metadata: offset.metadata,
-                },
-            );
+        if let Some(db) = &self.db {
+            let id = group_id.to_owned();
+            return db
+                .run(move |conn| {
+                    let tx = conn.transaction()?;
+                    for o in &offsets {
+                        tx.execute(
+                            "INSERT OR REPLACE INTO offsets VALUES(?,?,?,?,?)",
+                            rusqlite::params![id, o.topic, o.partition, o.offset, o.metadata],
+                        )?;
+                    }
+                    tx.commit()?;
+                    group.apply_offsets(offsets);
+                    Ok(())
+                })
+                .await
+                .map_err(|_| GroupError::Storage);
         }
+        group.apply_offsets(offsets);
         Ok(())
     }
 
@@ -683,6 +730,9 @@ impl GroupCoordinator {
     }
 
     fn allocate_member_id(&self, client_id: &str) -> String {
+        if self.db.is_some() {
+            return format!("{client_id}-{}", uuid::Uuid::new_v4());
+        }
         let sequence = self.inner.next_member_id.fetch_add(1, Ordering::Relaxed);
         format!("{client_id}-{sequence}")
     }
@@ -757,6 +807,18 @@ async fn drive_group_deadlines(group_id: String, group: Arc<Mutex<Group>>) {
 }
 
 impl Group {
+    fn apply_offsets(&mut self, offsets: Vec<OffsetCommit>) {
+        for o in offsets {
+            self.committed_offsets.insert(
+                TopicPartition::new(o.topic, o.partition),
+                StoredOffset {
+                    offset: o.offset,
+                    metadata: o.metadata,
+                },
+            );
+        }
+    }
+
     fn new() -> Self {
         Self {
             state: GroupState::Empty,

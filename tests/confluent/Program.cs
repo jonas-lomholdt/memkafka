@@ -14,6 +14,12 @@ using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
 
 var repositoryRoot = FindRepositoryRoot();
+if (args is ["--persistence"])
+{
+    await AssertPersistence(repositoryRoot);
+    return;
+}
+
 Process? process = null;
 ProcessOutput? processOutput = null;
 try
@@ -175,7 +181,111 @@ finally
     process?.Dispose();
 }
 
-static Process StartMemKafka(string binary, string workingDirectory)
+static async Task AssertPersistence(string root)
+{
+    var dir = Directory.CreateTempSubdirectory("memkafka-restart-");
+    var binary = Environment.GetEnvironmentVariable("MEMKAFKA_BINARY")
+        ?? Path.Combine(root, "target", "debug", OperatingSystem.IsWindows() ? "memkafka.exe" : "memkafka");
+    Process? broker = null;
+    ProcessOutput? output = null;
+    async Task<MemKafkaEndpoints> Start(string kafka = "127.0.0.1:0", string registry = "127.0.0.1:0")
+    {
+        broker = StartMemKafka(binary, root, kafka, registry, dir.FullName);
+        output = new ProcessOutput(broker);
+        return await output.ReadEndpointsAsync();
+    }
+    async Task Stop()
+    {
+        if (broker is null) return;
+        if (!broker.HasExited) broker.Kill(entireProcessTree: true);
+        await broker.WaitForExitAsync();
+        if (output is not null) await output.CompleteAsync();
+        broker.Dispose();
+        broker = null;
+    }
+    try
+    {
+        var endpoints = await Start();
+        var servers = endpoints.BootstrapServers;
+        var url = endpoints.SchemaRegistryUrl;
+        const string topic = "restart-events";
+        const string group = "restart-reader";
+        const string subject = "restart-events-value";
+        int schemaId;
+        using (var registry = new CachedSchemaRegistryClient(new SchemaRegistryConfig { Url = url }))
+        {
+            schemaId = await registry.RegisterSchemaAsync(subject,
+                new Confluent.SchemaRegistry.Schema("\"string\"", SchemaType.Avro));
+        }
+        using var producer = new ProducerBuilder<string,string>(new ProducerConfig
+        {
+            BootstrapServers = servers, EnableIdempotence = true, MessageTimeoutMs = 30_000,
+        }).Build();
+        async Task Send(int index)
+        {
+            var delivery = await producer.ProduceAsync(new TopicPartition(topic, 0),
+                new Message<string,string> { Key = $"group-key-{index}", Value = $"group-message-{index}" });
+            if (delivery.Offset != new Offset(index))
+                throw new InvalidOperationException($"unexpected delivery {delivery.TopicPartitionOffset}");
+        }
+        await Send(0);
+        await Send(1);
+        using var reader = BuildGroupConsumer(servers, group, false);
+        reader.Subscribe(topic);
+        var first = reader.Consume(TimeSpan.FromSeconds(10));
+        AssertGroupRecord(first, topic, 0);
+        reader.Commit(first!);
+        for (var index = 2; index <= 4; index++)
+        {
+            await Stop();
+            var pending = Send(index);
+            await Task.Delay(750);
+            await Start(servers, new Uri(url).Authority);
+            await pending;
+            // Group rejoin may replay uncommitted records. Require forward progress
+            // without a gap and verify the actual log independently below.
+            var expected = index == 2 ? 1 : index;
+            var timer = Stopwatch.StartNew();
+            while (expected <= index && timer.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                var record = reader.Consume(TimeSpan.FromSeconds(1));
+                if (record is null || record.Offset.Value < expected) continue;
+                AssertGroupRecord(record, topic, expected++);
+            }
+            if (expected <= index) throw new TimeoutException($"reader stalled before offset {expected}");
+        }
+        using (var registry = new CachedSchemaRegistryClient(new SchemaRegistryConfig { Url = url }))
+        {
+            var restored = await registry.GetLatestSchemaAsync(subject);
+            if (restored.Id != schemaId || restored.Version != 1 || restored.Schema.SchemaString != "\"string\"")
+                throw new InvalidOperationException("schema changed on restart");
+        }
+        reader.Close();
+
+        using var resumed = BuildGroupConsumer(servers, group, false);
+        resumed.Subscribe(topic);
+        AssertGroupRecord(resumed.Consume(TimeSpan.FromSeconds(10)), topic, 1);
+        resumed.Close();
+        using var audit = BuildGroupConsumer(servers, "restart-audit", false);
+        var partition = new TopicPartition(topic, 0);
+        audit.Assign(new TopicPartitionOffset(partition, Offset.Beginning));
+        for (var index = 0; index <= 4; index++)
+            AssertGroupRecord(audit.Consume(TimeSpan.FromSeconds(10)), topic, index);
+        var bounds = audit.QueryWatermarkOffsets(partition, TimeSpan.FromSeconds(5));
+        if (bounds.Low.Value != 0 || bounds.High.Value != 5)
+            throw new InvalidOperationException($"unexpected offsets after restarts: {bounds}");
+        audit.Close();
+        Console.WriteLine("PASS   three hard restarts preserve data, commits, schemas and live idempotent delivery");
+    }
+    finally
+    {
+        await Stop();
+        dir.Delete(recursive: true);
+    }
+}
+
+static Process StartMemKafka(string binary, string workingDirectory,
+    string kafka = "127.0.0.1:0", string registry = "127.0.0.1:0", string? directory = null)
 {
     var startInfo = new ProcessStartInfo(binary)
     {
@@ -185,9 +295,16 @@ static Process StartMemKafka(string binary, string workingDirectory)
         UseShellExecute = false,
     };
     startInfo.ArgumentList.Add("--kafka-listen");
-    startInfo.ArgumentList.Add("127.0.0.1:0");
+    startInfo.ArgumentList.Add(kafka);
     startInfo.ArgumentList.Add("--schema-registry-listen");
-    startInfo.ArgumentList.Add("127.0.0.1:0");
+    startInfo.ArgumentList.Add(registry);
+    if (directory is not null)
+    {
+        startInfo.ArgumentList.Add("--storage");
+        startInfo.ArgumentList.Add("sqlite");
+        startInfo.ArgumentList.Add("--data-dir");
+        startInfo.ArgumentList.Add(directory);
+    }
 
     return Process.Start(startInfo)
         ?? throw new InvalidOperationException("failed to start MemKafka");

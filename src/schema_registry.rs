@@ -26,6 +26,7 @@ pub struct RegisteredSchema {
 
 #[derive(Clone, Debug)]
 pub struct Registry {
+    db: Option<crate::storage::Database>,
     inner: Arc<RwLock<RegistryStore>>,
 }
 
@@ -48,6 +49,19 @@ impl Default for RegistryStore {
     }
 }
 
+impl RegistryStore {
+    fn insert(&mut self, registered: RegisteredSchema) {
+        let id = registered.id;
+        self.next_schema_id = self.next_schema_id.max(id.saturating_add(1));
+        self.schemas_by_text.insert(registered.schema.clone(), id);
+        self.schemas_by_id.insert(id, registered.schema.clone());
+        self.subjects
+            .entry(registered.subject.clone())
+            .or_default()
+            .push(registered);
+    }
+}
+
 impl Default for Registry {
     fn default() -> Self {
         Self::new()
@@ -58,43 +72,69 @@ impl Registry {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(RwLock::new(RegistryStore::default())),
+            db: None,
         }
     }
 
-    pub async fn register(&self, subject: &str, schema: &str) -> RegisteredSchema {
-        let mut store = self.inner.write().await;
-        if let Some(existing) = store
-            .subjects
-            .get(subject)
-            .and_then(|versions| versions.iter().find(|version| version.schema == schema))
-        {
-            return existing.clone();
-        }
+    pub(crate) async fn restore(&mut self, db: crate::storage::Database) -> anyhow::Result<()> {
+        let store = db
+            .run(|conn| {
+                let mut store = RegistryStore::default();
+                let mut stmt = conn.prepare(
+                "SELECT subject,version,schema_id,schema_text FROM schemas ORDER BY subject,version"
+            )?;
+                let mut rows = stmt.query([])?;
+                while let Some(row) = rows.next()? {
+                    store.insert(RegisteredSchema {
+                        subject: row.get(0)?,
+                        version: row.get(1)?,
+                        id: row.get(2)?,
+                        schema: row.get(3)?,
+                    });
+                }
+                Ok(store)
+            })
+            .await?;
+        self.inner = Arc::new(RwLock::new(store));
+        self.db = Some(db);
+        Ok(())
+    }
 
-        let id = match store.schemas_by_text.get(schema) {
-            Some(id) => *id,
-            None => {
-                let id = store.next_schema_id;
-                store.next_schema_id = store
-                    .next_schema_id
-                    .checked_add(1)
-                    .expect("schema ID space exhausted");
-                store.schemas_by_text.insert(schema.to_owned(), id);
-                store.schemas_by_id.insert(id, schema.to_owned());
-                id
-            }
-        };
-        let versions = store.subjects.entry(subject.to_owned()).or_default();
-        let version = i32::try_from(versions.len() + 1).expect("subject version space exhausted");
+    pub async fn register(&self, subject: &str, schema: &str) -> anyhow::Result<RegisteredSchema> {
+        let mut store = self.inner.clone().write_owned().await;
+        let versions = store.subjects.get(subject);
+        if let Some(existing) = versions.and_then(|v| v.iter().find(|r| r.schema == schema)) {
+            return Ok(existing.clone());
+        }
+        let id = store
+            .schemas_by_text
+            .get(schema)
+            .copied()
+            .unwrap_or(store.next_schema_id);
+        anyhow::ensure!(id < i32::MAX, "schema ID space exhausted");
+        let version = i32::try_from(versions.map_or(0, Vec::len) + 1)?;
         let registered = RegisteredSchema {
             subject: subject.to_owned(),
             version,
             id,
             schema: schema.to_owned(),
         };
-        versions.push(registered.clone());
+        if let Some(db) = &self.db {
+            let data = registered.clone();
+            db.run(move |conn| {
+                conn.execute(
+                    "INSERT INTO schemas VALUES(?,?,?,?)",
+                    rusqlite::params![data.subject, data.version, data.id, data.schema],
+                )?;
+                store.insert(data);
+                Ok(())
+            })
+            .await?;
+        } else {
+            store.insert(registered.clone());
+        }
         info!(subject, id, version, "registered schema");
-        registered
+        Ok(registered)
     }
 
     pub async fn subjects(&self) -> Vec<String> {
@@ -191,6 +231,31 @@ pub enum RegistryError {
 
 pub fn router(registry: Registry) -> Router {
     Router::new()
+        .route("/health/live", get(|| async { StatusCode::OK }))
+        .route(
+            "/health/ready",
+            get(|State(registry): State<Registry>| async move {
+                if registry.db.as_ref().is_none_or(|db| db.healthy()) {
+                    StatusCode::OK
+                } else {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+            }),
+        )
+        .route(
+            "/metrics",
+            get(|State(registry): State<Registry>| async move {
+                let mut text = String::from("memkafka_up 1\n");
+                if let Some(db) = registry.db {
+                    text.push_str(
+                        &db.metrics()
+                            .await
+                            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+                    );
+                }
+                Ok::<_, StatusCode>(text)
+            }),
+        )
         .route("/subjects", get(list_subjects))
         .route("/subjects/{subject}", axum::routing::post(lookup_schema))
         .route(
@@ -381,7 +446,14 @@ async fn register_schema(
         .map_err(|error| HttpError::invalid_schema(error.body_text()))?
         .0
         .validate()?;
-    let registered = registry.register(&subject, &schema).await;
+    let registered = registry
+        .register(&subject, &schema)
+        .await
+        .map_err(|_| HttpError {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            error_code: 50001,
+            message: "schema storage unavailable".to_owned(),
+        })?;
     Ok(Json(RegisterResponse { id: registered.id }))
 }
 
@@ -538,13 +610,23 @@ mod tests {
     async fn allocates_global_ids_and_subject_versions_with_exact_deduplication() {
         let registry = Registry::new();
 
-        let first = registry.register("alpha-value", FIRST_SCHEMA).await;
-        let duplicate = registry.register("alpha-value", FIRST_SCHEMA).await;
-        let second = registry.register("alpha-value", SECOND_SCHEMA).await;
+        let first = registry
+            .register("alpha-value", FIRST_SCHEMA)
+            .await
+            .unwrap();
+        let duplicate = registry
+            .register("alpha-value", FIRST_SCHEMA)
+            .await
+            .unwrap();
+        let second = registry
+            .register("alpha-value", SECOND_SCHEMA)
+            .await
+            .unwrap();
         let formatted = registry
             .register("alpha-value", FORMATTED_FIRST_SCHEMA)
-            .await;
-        let reused = registry.register("beta-value", FIRST_SCHEMA).await;
+            .await
+            .unwrap();
+        let reused = registry.register("beta-value", FIRST_SCHEMA).await.unwrap();
 
         assert_eq!((first.id, first.version), (1, 1));
         assert_eq!(duplicate, first);
@@ -567,7 +649,10 @@ mod tests {
     #[tokio::test]
     async fn reports_missing_registry_resources() {
         let registry = Registry::new();
-        registry.register("known-value", FIRST_SCHEMA).await;
+        registry
+            .register("known-value", FIRST_SCHEMA)
+            .await
+            .unwrap();
 
         assert_eq!(
             registry.versions("missing-value").await,
@@ -595,7 +680,7 @@ mod tests {
             let registry = registry.clone();
             tasks.push(tokio::spawn(async move {
                 let schema = format!(r#"{{"type":"record","name":"Event{index}","fields":[]}}"#);
-                registry.register("events-value", &schema).await
+                registry.register("events-value", &schema).await.unwrap()
             }));
         }
 
@@ -707,9 +792,15 @@ mod tests {
     #[tokio::test]
     async fn schema_id_versions_route_returns_every_subject_version_in_order() {
         let registry = Registry::new();
-        registry.register("zeta-value", FIRST_SCHEMA).await;
-        registry.register("alpha-value", SECOND_SCHEMA).await;
-        registry.register("alpha-value", FIRST_SCHEMA).await;
+        registry.register("zeta-value", FIRST_SCHEMA).await.unwrap();
+        registry
+            .register("alpha-value", SECOND_SCHEMA)
+            .await
+            .unwrap();
+        registry
+            .register("alpha-value", FIRST_SCHEMA)
+            .await
+            .unwrap();
         let app = router(registry);
 
         assert_eq!(

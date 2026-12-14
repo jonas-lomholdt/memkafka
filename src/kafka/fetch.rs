@@ -131,11 +131,14 @@ async fn partition_response(
     match log.fetch(request.fetch_offset, max_bytes).await {
         Ok(snapshot) => PartitionData::default()
             .with_partition_index(request.partition)
-            .with_log_start_offset(0)
+            .with_log_start_offset(snapshot.start_offset)
             .with_high_watermark(snapshot.high_watermark)
             .with_last_stable_offset(snapshot.high_watermark)
             .with_aborted_transactions(Some(Vec::new()))
             .with_records(Some(snapshot.records)),
+        Err(FetchError::Storage) => {
+            error_partition(request.partition, ResponseError::KafkaStorageError)
+        }
         Err(FetchError::OutOfRange) => {
             error_partition(request.partition, ResponseError::OffsetOutOfRange)
         }

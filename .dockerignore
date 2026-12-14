@@ -14,3 +14,5 @@ docs
 .vscode
 *.log
 
+**/memkafka.sqlite3*
+**/memkafka.lock

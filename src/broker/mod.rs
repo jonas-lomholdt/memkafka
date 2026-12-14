@@ -40,6 +40,12 @@ impl BrokerState {
         }
     }
 
+    pub(crate) async fn restore(&mut self, db: crate::storage::Database) -> anyhow::Result<()> {
+        self.topics.restore(db.clone()).await?;
+        self.groups.restore(db.clone()).await?;
+        self.producers.restore(db).await
+    }
+
     pub fn broker_id(&self) -> i32 {
         self.broker_id
     }
