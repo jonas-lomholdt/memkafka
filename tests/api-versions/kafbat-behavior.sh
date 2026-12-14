@@ -7,7 +7,7 @@ readonly FAKE_COMMAND="${SCRIPT_DIRECTORY}/fixtures/kafbat-fake-command.sh"
 readonly TEST_ROOT="$(mktemp -d)"
 readonly FAKE_BIN="${TEST_ROOT}/bin"
 readonly KAFKA_IMAGE="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
-readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.0@sha256:7cda86a33344160309fdb65146332e4da65db81a945614f2fe32e210803f6fd1"
+readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1"
 readonly PROXY_IMAGE="memkafka-api-version-proxy:test"
 readonly SEED_IMAGE="memkafka-kafbat-seed:ci"
 
@@ -222,7 +222,7 @@ test_only_kafbat_uses_the_recorder_listener() {
 test_stale_observations_are_replaced() {
   local log_dir="${TEST_ROOT}/stale-logs"
   mkdir -p "${log_dir}"
-  printf 'stale observation\n' >"${log_dir}/kafbat-1.5.0.jsonl"
+  printf 'stale observation\n' >"${log_dir}/kafbat-1.5.1.jsonl"
 
   run_kafbat stale true false
   if ((RUN_STATUS != 0)); then
@@ -230,7 +230,7 @@ test_stale_observations_are_replaced() {
     printf 'expected Kafbat scenario to succeed while testing observation replacement\n' >&2
     return 1
   fi
-  if [[ "$(<"${RUN_LOG_DIR}/kafbat-1.5.0.jsonl")" == *"stale observation"* ]]; then
+  if [[ "$(<"${RUN_LOG_DIR}/kafbat-1.5.1.jsonl")" == *"stale observation"* ]]; then
     printf 'Kafbat scenario retained stale recorder observations\n' >&2
     return 1
   fi

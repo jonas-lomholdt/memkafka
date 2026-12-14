@@ -785,7 +785,7 @@ mod tests {
             ErrorResponseCase {
                 api_key: ApiKey::Fetch,
                 request_for: fetch_request,
-                extra_versions: &[6, 18],
+                extra_versions: &[12, 18],
                 assert_shape: assert_fetch,
             },
             ErrorResponseCase {

@@ -29,24 +29,24 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 7, max: 7 },
         kafka_4_3: VersionWindow { min: 3, max: 13 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "franz-go-1.21.6",
+            "franz-go-1.22.4",
             "rskafka-0.6.0",
         ],
     },
     ApiCapability {
         api_key: ApiKey::Fetch,
         name: "Fetch",
-        supported: VersionWindow { min: 4, max: 4 },
+        supported: VersionWindow { min: 4, max: 10 },
         kafka_4_3: VersionWindow { min: 4, max: 18 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "franz-go-1.21.6",
-            "kafbat-1.5.0",
+            "franz-go-1.22.4",
+            "kafbat-1.5.1",
             "rskafka-0.6.0",
         ],
     },
@@ -56,11 +56,11 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 3, max: 3 },
         kafka_4_3: VersionWindow { min: 1, max: 11 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "franz-go-1.21.6",
-            "kafbat-1.5.0",
+            "franz-go-1.22.4",
+            "kafbat-1.5.1",
             "rskafka-0.6.0",
         ],
     },
@@ -70,11 +70,11 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 4, max: 13 },
         kafka_4_3: VersionWindow { min: 0, max: 13 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "franz-go-1.21.6",
-            "kafbat-1.5.0",
+            "franz-go-1.22.4",
+            "kafbat-1.5.1",
             "rskafka-0.6.0",
         ],
     },
@@ -83,7 +83,7 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         name: "OffsetCommit",
         supported: VersionWindow { min: 7, max: 7 },
         kafka_4_3: VersionWindow { min: 2, max: 10 },
-        proof_scenarios: &["confluent-kafka-2.15.0"],
+        proof_scenarios: &["confluent-kafka-2.16.0"],
     },
     ApiCapability {
         api_key: ApiKey::OffsetFetch,
@@ -91,9 +91,9 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 5, max: 5 },
         kafka_4_3: VersionWindow { min: 1, max: 10 },
         proof_scenarios: &[
-            "confluent-kafka-2.15.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "kafbat-1.5.0",
+            "kafbat-1.5.1",
         ],
     },
     ApiCapability {
@@ -102,9 +102,9 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 2, max: 2 },
         kafka_4_3: VersionWindow { min: 0, max: 6 },
         proof_scenarios: &[
-            "confluent-kafka-2.15.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "kafbat-1.5.0",
+            "kafbat-1.5.1",
         ],
     },
     ApiCapability {
@@ -112,42 +112,42 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         name: "JoinGroup",
         supported: VersionWindow { min: 5, max: 5 },
         kafka_4_3: VersionWindow { min: 0, max: 9 },
-        proof_scenarios: &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2"],
+        proof_scenarios: &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2"],
     },
     ApiCapability {
         api_key: ApiKey::Heartbeat,
         name: "Heartbeat",
         supported: VersionWindow { min: 3, max: 3 },
         kafka_4_3: VersionWindow { min: 0, max: 4 },
-        proof_scenarios: &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2"],
+        proof_scenarios: &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2"],
     },
     ApiCapability {
         api_key: ApiKey::LeaveGroup,
         name: "LeaveGroup",
         supported: VersionWindow { min: 1, max: 3 },
         kafka_4_3: VersionWindow { min: 0, max: 5 },
-        proof_scenarios: &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2"],
+        proof_scenarios: &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2"],
     },
     ApiCapability {
         api_key: ApiKey::SyncGroup,
         name: "SyncGroup",
         supported: VersionWindow { min: 3, max: 3 },
         kafka_4_3: VersionWindow { min: 0, max: 5 },
-        proof_scenarios: &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2"],
+        proof_scenarios: &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2"],
     },
     ApiCapability {
         api_key: ApiKey::DescribeGroups,
         name: "DescribeGroups",
         supported: VersionWindow { min: 0, max: 0 },
         kafka_4_3: VersionWindow { min: 0, max: 6 },
-        proof_scenarios: &["kafbat-1.5.0"],
+        proof_scenarios: &["kafbat-1.5.1"],
     },
     ApiCapability {
         api_key: ApiKey::ListGroups,
         name: "ListGroups",
         supported: VersionWindow { min: 0, max: 0 },
         kafka_4_3: VersionWindow { min: 0, max: 5 },
-        proof_scenarios: &["kafbat-1.5.0"],
+        proof_scenarios: &["kafbat-1.5.1"],
     },
     ApiCapability {
         api_key: ApiKey::ApiVersions,
@@ -155,11 +155,11 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 3, max: 4 },
         kafka_4_3: VersionWindow { min: 0, max: 4 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "franz-go-1.21.6",
-            "kafbat-1.5.0",
+            "franz-go-1.22.4",
+            "kafbat-1.5.1",
             "rskafka-0.6.0",
         ],
     },
@@ -169,10 +169,10 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 4, max: 7 },
         kafka_4_3: VersionWindow { min: 2, max: 7 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
-            "franz-go-1.21.6",
+            "franz-go-1.22.4",
             "rskafka-0.6.0",
         ],
     },
@@ -182,8 +182,8 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         supported: VersionWindow { min: 0, max: 0 },
         kafka_4_3: VersionWindow { min: 0, max: 6 },
         proof_scenarios: &[
-            "apache-kafka-java-4.3.1",
-            "confluent-kafka-2.15.0",
+            "apache-kafka-java-4.4.0",
+            "confluent-kafka-2.16.0",
             "confluent-kafka-flow-2.13.2",
         ],
     },
@@ -192,21 +192,21 @@ pub(crate) static CAPABILITIES: &[ApiCapability] = &[
         name: "DescribeConfigs",
         supported: VersionWindow { min: 1, max: 1 },
         kafka_4_3: VersionWindow { min: 1, max: 4 },
-        proof_scenarios: &["kafbat-1.5.0"],
+        proof_scenarios: &["kafbat-1.5.1"],
     },
     ApiCapability {
         api_key: ApiKey::DescribeCluster,
         name: "DescribeCluster",
         supported: VersionWindow { min: 2, max: 2 },
         kafka_4_3: VersionWindow { min: 0, max: 2 },
-        proof_scenarios: &["apache-kafka-java-4.3.1"],
+        proof_scenarios: &["apache-kafka-java-4.4.0"],
     },
     ApiCapability {
         api_key: ApiKey::DescribeTopicPartitions,
         name: "DescribeTopicPartitions",
         supported: VersionWindow { min: 0, max: 0 },
         kafka_4_3: VersionWindow { min: 0, max: 0 },
-        proof_scenarios: &["apache-kafka-java-4.3.1"],
+        proof_scenarios: &["apache-kafka-java-4.4.0"],
     },
 ];
 
@@ -302,10 +302,10 @@ mod tests {
                     "Produce",
                     (3, 13),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "franz-go-1.21.6",
+                        "franz-go-1.22.4",
                         "rskafka-0.6.0",
                     ][..]
                 ),
@@ -314,11 +314,11 @@ mod tests {
                     "Fetch",
                     (4, 18),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "franz-go-1.21.6",
-                        "kafbat-1.5.0",
+                        "franz-go-1.22.4",
+                        "kafbat-1.5.1",
                         "rskafka-0.6.0",
                     ][..]
                 ),
@@ -327,11 +327,11 @@ mod tests {
                     "ListOffsets",
                     (1, 11),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "franz-go-1.21.6",
-                        "kafbat-1.5.0",
+                        "franz-go-1.22.4",
+                        "kafbat-1.5.1",
                         "rskafka-0.6.0",
                     ][..]
                 ),
@@ -340,11 +340,11 @@ mod tests {
                     "Metadata",
                     (0, 13),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "franz-go-1.21.6",
-                        "kafbat-1.5.0",
+                        "franz-go-1.22.4",
+                        "kafbat-1.5.1",
                         "rskafka-0.6.0",
                     ][..]
                 ),
@@ -352,16 +352,16 @@ mod tests {
                     ApiKey::OffsetCommit,
                     "OffsetCommit",
                     (2, 10),
-                    &["confluent-kafka-2.15.0",][..]
+                    &["confluent-kafka-2.16.0",][..]
                 ),
                 (
                     ApiKey::OffsetFetch,
                     "OffsetFetch",
                     (1, 10),
                     &[
-                        "confluent-kafka-2.15.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "kafbat-1.5.0",
+                        "kafbat-1.5.1",
                     ][..]
                 ),
                 (
@@ -369,57 +369,57 @@ mod tests {
                     "FindCoordinator",
                     (0, 6),
                     &[
-                        "confluent-kafka-2.15.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "kafbat-1.5.0",
+                        "kafbat-1.5.1",
                     ][..]
                 ),
                 (
                     ApiKey::JoinGroup,
                     "JoinGroup",
                     (0, 9),
-                    &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2",][..]
+                    &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2",][..]
                 ),
                 (
                     ApiKey::Heartbeat,
                     "Heartbeat",
                     (0, 4),
-                    &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2",][..]
+                    &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2",][..]
                 ),
                 (
                     ApiKey::LeaveGroup,
                     "LeaveGroup",
                     (0, 5),
-                    &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2",][..]
+                    &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2",][..]
                 ),
                 (
                     ApiKey::SyncGroup,
                     "SyncGroup",
                     (0, 5),
-                    &["confluent-kafka-2.15.0", "confluent-kafka-flow-2.13.2",][..]
+                    &["confluent-kafka-2.16.0", "confluent-kafka-flow-2.13.2",][..]
                 ),
                 (
                     ApiKey::DescribeGroups,
                     "DescribeGroups",
                     (0, 6),
-                    &["kafbat-1.5.0",][..]
+                    &["kafbat-1.5.1",][..]
                 ),
                 (
                     ApiKey::ListGroups,
                     "ListGroups",
                     (0, 5),
-                    &["kafbat-1.5.0",][..]
+                    &["kafbat-1.5.1",][..]
                 ),
                 (
                     ApiKey::ApiVersions,
                     "ApiVersions",
                     (0, 4),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "franz-go-1.21.6",
-                        "kafbat-1.5.0",
+                        "franz-go-1.22.4",
+                        "kafbat-1.5.1",
                         "rskafka-0.6.0",
                     ][..]
                 ),
@@ -428,10 +428,10 @@ mod tests {
                     "CreateTopics",
                     (2, 7),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
-                        "franz-go-1.21.6",
+                        "franz-go-1.22.4",
                         "rskafka-0.6.0",
                     ][..]
                 ),
@@ -440,8 +440,8 @@ mod tests {
                     "InitProducerId",
                     (0, 6),
                     &[
-                        "apache-kafka-java-4.3.1",
-                        "confluent-kafka-2.15.0",
+                        "apache-kafka-java-4.4.0",
+                        "confluent-kafka-2.16.0",
                         "confluent-kafka-flow-2.13.2",
                     ][..]
                 ),
@@ -449,19 +449,19 @@ mod tests {
                     ApiKey::DescribeConfigs,
                     "DescribeConfigs",
                     (1, 4),
-                    &["kafbat-1.5.0",][..]
+                    &["kafbat-1.5.1",][..]
                 ),
                 (
                     ApiKey::DescribeCluster,
                     "DescribeCluster",
                     (0, 2),
-                    &["apache-kafka-java-4.3.1",][..]
+                    &["apache-kafka-java-4.4.0",][..]
                 ),
                 (
                     ApiKey::DescribeTopicPartitions,
                     "DescribeTopicPartitions",
                     (0, 0),
-                    &["apache-kafka-java-4.3.1",][..]
+                    &["apache-kafka-java-4.4.0",][..]
                 ),
             ]
         );
@@ -494,7 +494,7 @@ mod tests {
             actual_supported,
             vec![
                 (ApiKey::Produce, 7, 7),
-                (ApiKey::Fetch, 4, 4),
+                (ApiKey::Fetch, 4, 10),
                 (ApiKey::ListOffsets, 3, 3),
                 (ApiKey::Metadata, 4, 13),
                 (ApiKey::OffsetCommit, 7, 7),
@@ -598,10 +598,10 @@ mod tests {
         assert_eq!(
             document["apis"][0]["proofScenarios"],
             serde_json::json!([
-                "apache-kafka-java-4.3.1",
-                "confluent-kafka-2.15.0",
+                "apache-kafka-java-4.4.0",
+                "confluent-kafka-2.16.0",
                 "confluent-kafka-flow-2.13.2",
-                "franz-go-1.21.6",
+                "franz-go-1.22.4",
                 "rskafka-0.6.0"
             ])
         );

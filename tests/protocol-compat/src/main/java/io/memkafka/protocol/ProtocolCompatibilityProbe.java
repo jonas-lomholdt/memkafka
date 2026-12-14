@@ -139,7 +139,7 @@ public final class ProtocolCompatibilityProbe {
     private static final String CLIENT_ID = "memkafka-protocol-compatibility";
     private static final String ORACLE_ERROR_MESSAGE = "MemKafka compatibility oracle";
     private static final List<String> EXPECTED_CASE_KEYS = List.of(
-            "0:6", "0:8", "1:5", "2:2", "2:4", "3:3",
+            "0:6", "0:8", "1:11", "2:2", "2:4", "3:3",
             "8:6", "8:8", "9:4", "9:6", "10:1", "10:3", "11:4", "11:6",
             "12:2", "12:4", "13:0", "13:4", "14:2", "14:4", "15:1",
             "16:1", "18:2", "19:3", "22:1", "32:2", "60:1");

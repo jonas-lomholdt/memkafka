@@ -9,13 +9,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Confluent.Kafka" Version="2.15.0" />
-    <PackageReference Include="Confluent.SchemaRegistry" Version="2.15.0" />
-    <PackageReference Include="Confluent.SchemaRegistry.Serdes.Avro" Version="2.15.0" />
+    <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
+    <PackageReference Include="Confluent.SchemaRegistry" Version="2.16.0" />
+    <PackageReference Include="Confluent.SchemaRegistry.Serdes.Avro" Version="2.16.0" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="../shared/ImplicitPartitionSelectionAcceptance.cs"
              Link="ImplicitPartitionSelectionAcceptance.cs" />
+    <Compile Include="../shared/RecordBatchAcceptance.cs" Link="RecordBatchAcceptance.cs" />
   </ItemGroup>
 </Project>

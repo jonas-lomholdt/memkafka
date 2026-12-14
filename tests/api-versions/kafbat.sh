@@ -5,7 +5,7 @@ readonly SCRIPT_DIRECTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly BOUNDED_COMMAND="${SCRIPT_DIRECTORY}/bounded-command.py"
 readonly KAFKA_IMAGE="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
 readonly PROXY_IMAGE="${MEMKAFKA_API_VERSION_PROXY_IMAGE:-memkafka-api-version-proxy:test}"
-readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.0@sha256:7cda86a33344160309fdb65146332e4da65db81a945614f2fe32e210803f6fd1"
+readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1"
 readonly SEED_IMAGE="${MEMKAFKA_KAFBAT_SEED_IMAGE:-memkafka-kafbat-seed:ci}"
 readonly SUFFIX="$$"
 readonly NETWORK="memkafka-api-versions-kafbat-${SUFFIX}"
@@ -29,7 +29,7 @@ readonly TERMINATION_GRACE_SECONDS="${MEMKAFKA_API_VERSION_TERMINATION_GRACE_SEC
 requested_log_dir="${MEMKAFKA_KAFBAT_LOG_DIR:-${TMPDIR:-/tmp}/memkafka-api-versions-kafbat-${SUFFIX}}"
 mkdir -p "${requested_log_dir}"
 readonly LOG_DIR="$(cd "${requested_log_dir}" && pwd)"
-readonly OBSERVATIONS_FILE="${LOG_DIR}/kafbat-1.5.0.jsonl"
+readonly OBSERVATIONS_FILE="${LOG_DIR}/kafbat-1.5.1.jsonl"
 
 cleanup() {
   local exit_code=$?
@@ -182,8 +182,8 @@ docker run --detach \
   "${PROXY_IMAGE}" \
   --listen 0.0.0.0:9092 \
   --upstream "${KAFKA_ADDRESS}" \
-  --scenario kafbat-1.5.0 \
-  --output /artifacts/kafbat-1.5.0.jsonl >/dev/null
+  --scenario kafbat-1.5.1 \
+  --output /artifacts/kafbat-1.5.1.jsonl >/dev/null
 
 docker run --detach \
   --name "${UI_CONTAINER}" \

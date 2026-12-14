@@ -6,9 +6,9 @@
   },
   "scenarios": [
     {
-      "id": "apache-kafka-java-4.3.1",
+      "id": "apache-kafka-java-4.4.0",
       "client": "Apache Kafka Java",
-      "version": "4.3.1",
+      "version": "4.4.0",
       "requests": [
         {
           "apiKey": 0,
@@ -37,7 +37,8 @@
         {
           "apiKey": 18,
           "versions": [
-            4
+            4,
+            5
           ]
         },
         {
@@ -67,9 +68,9 @@
       ]
     },
     {
-      "id": "confluent-kafka-2.15.0",
+      "id": "confluent-kafka-2.16.0",
       "client": "Confluent.Kafka",
-      "version": "2.15.0",
+      "version": "2.16.0",
       "requests": [
         {
           "apiKey": 0,
@@ -243,9 +244,9 @@
       ]
     },
     {
-      "id": "franz-go-1.21.6",
+      "id": "franz-go-1.22.4",
       "client": "franz-go",
-      "version": "1.21.6",
+      "version": "1.22.4",
       "requests": [
         {
           "apiKey": 0,
@@ -274,7 +275,8 @@
         {
           "apiKey": 18,
           "versions": [
-            4
+            4,
+            5
           ]
         },
         {
@@ -286,9 +288,9 @@
       ]
     },
     {
-      "id": "kafbat-1.5.0",
+      "id": "kafbat-1.5.1",
       "client": "Kafbat UI",
-      "version": "1.5.0",
+      "version": "1.5.1",
       "requests": [
         {
           "apiKey": 1,

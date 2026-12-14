@@ -21,7 +21,7 @@ use crate::{
 };
 
 use super::discovery::{
-    CLUSTER_AUTHORIZED_OPERATIONS, CLUSTER_ID, TOPIC_AUTHORIZED_OPERATIONS,
+    CLUSTER_AUTHORIZED_OPERATIONS, CLUSTER_ID, LEADER_EPOCH, TOPIC_AUTHORIZED_OPERATIONS,
     optional_authorized_operations,
 };
 
@@ -220,7 +220,7 @@ fn success_topic(topic: TopicMetadata, broker_id: i32) -> MetadataResponseTopic 
                         .expect("Kafka partition count must fit in a signed integer"),
                 )
                 .with_leader_id(BrokerId::from(broker_id))
-                .with_leader_epoch(0)
+                .with_leader_epoch(LEADER_EPOCH)
                 .with_replica_nodes(vec![BrokerId::from(broker_id)])
                 .with_isr_nodes(vec![BrokerId::from(broker_id)])
                 .with_offline_replicas(Vec::new())

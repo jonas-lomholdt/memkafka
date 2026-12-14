@@ -13,7 +13,7 @@ readonly REAL_PYTHON3="$(command -v python3)"
 readonly TEST_ROOT="$(mktemp -d)"
 readonly FAKE_BIN="${TEST_ROOT}/bin"
 readonly KAFKA_IMAGE="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
-readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.0@sha256:7cda86a33344160309fdb65146332e4da65db81a945614f2fe32e210803f6fd1"
+readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1"
 
 RUNNER_PID=""
 RUN_OUTPUT=""

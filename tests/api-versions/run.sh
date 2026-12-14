@@ -10,17 +10,17 @@ readonly EVIDENCE_FILE="${REPOSITORY_ROOT}/docs/compatibility/kafka-4.3-client-r
 readonly BOUNDED_COMMAND="${SCRIPT_DIRECTORY}/bounded-command.py"
 readonly KAFKA_IMAGE="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
 readonly KAFKA_CLUSTER_ID="5L6g3nShT-eMCtK--X86sw"
-readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.0@sha256:7cda86a33344160309fdb65146332e4da65db81a945614f2fe32e210803f6fd1"
+readonly KAFBAT_IMAGE="ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1"
 readonly MAVEN_IMAGE="maven:3.9.11-eclipse-temurin-25"
 readonly PROXY_IMAGE="${MEMKAFKA_API_VERSION_PROXY_IMAGE:-memkafka-api-version-proxy:test}"
 readonly SEED_IMAGE="${MEMKAFKA_KAFBAT_SEED_IMAGE:-memkafka-kafbat-seed:ci}"
 readonly SCENARIO_METADATA='[
-  {"id":"confluent-kafka-2.15.0","client":"Confluent.Kafka","version":"2.15.0"},
+  {"id":"confluent-kafka-2.16.0","client":"Confluent.Kafka","version":"2.16.0"},
   {"id":"confluent-kafka-flow-2.13.2","client":"Confluent.Kafka","version":"2.13.2"},
-  {"id":"apache-kafka-java-4.3.1","client":"Apache Kafka Java","version":"4.3.1"},
+  {"id":"apache-kafka-java-4.4.0","client":"Apache Kafka Java","version":"4.4.0"},
   {"id":"rskafka-0.6.0","client":"rskafka","version":"0.6.0"},
-  {"id":"franz-go-1.21.6","client":"franz-go","version":"1.21.6"},
-  {"id":"kafbat-1.5.0","client":"Kafbat UI","version":"1.5.0"}
+  {"id":"franz-go-1.22.4","client":"franz-go","version":"1.22.4"},
+  {"id":"kafbat-1.5.1","client":"Kafbat UI","version":"1.5.1"}
 ]'
 readonly SUFFIX="$$"
 readonly KAFKA_CONTAINER="memkafka-api-versions-kafka-${SUFFIX}"
@@ -505,12 +505,12 @@ run_java_scenario() {
   local ready=false
   local deadline=0
   local probe_timeout=0
-  local readiness_log="${RAW_DIRECTORY}/apache-kafka-java-4.3.1-readiness.log"
+  local readiness_log="${RAW_DIRECTORY}/apache-kafka-java-4.4.0-readiness.log"
 
   if command -v mvn >/dev/null 2>&1; then
     run_bounded \
       "${JAVA_MAVEN_SCENARIO_TIMEOUT_SECONDS}" \
-      "Apache Kafka Java 4.3.1 Maven scenario" \
+      "Apache Kafka Java 4.4.0 Maven scenario" \
       -- env \
       MEMKAFKA_BOOTSTRAP_SERVERS="${ADVERTISED_ADDRESS}" \
       MEMKAFKA_EXPECTED_CLUSTER_ID="${KAFKA_CLUSTER_ID}" \
@@ -519,7 +519,7 @@ run_java_scenario() {
   fi
 
   stop_recorder
-  : >"${RAW_DIRECTORY}/apache-kafka-java-4.3.1.jsonl"
+  : >"${RAW_DIRECTORY}/apache-kafka-java-4.4.0.jsonl"
   run_bounded "${INFRASTRUCTURE_TIMEOUT_SECONDS}" "start containerized Java recorder" -- \
     docker run --detach \
     --name "${JAVA_PROXY_CONTAINER}" \
@@ -528,8 +528,8 @@ run_java_scenario() {
     "${PROXY_IMAGE}" \
     --listen "0.0.0.0:${advertised_port}" \
     --upstream "${KAFKA_CONTAINER_ADDRESS}:19092" \
-    --scenario apache-kafka-java-4.3.1 \
-    --output /artifacts/apache-kafka-java-4.3.1.jsonl >/dev/null
+    --scenario apache-kafka-java-4.4.0 \
+    --output /artifacts/apache-kafka-java-4.4.0.jsonl >/dev/null
   deadline=$((SECONDS + JAVA_RECORDER_READINESS_TIMEOUT_SECONDS))
   : >"${readiness_log}"
   while ((SECONDS < deadline)); do
@@ -556,7 +556,7 @@ run_java_scenario() {
   mkdir -p "${RAW_DIRECTORY}/maven-repository"
   run_bounded \
     "${JAVA_MAVEN_SCENARIO_TIMEOUT_SECONDS}" \
-    "Apache Kafka Java 4.3.1 containerized Maven scenario" \
+    "Apache Kafka Java 4.4.0 containerized Maven scenario" \
     -- docker run --rm \
     --name "${MAVEN_CONTAINER}" \
     --network "container:${JAVA_PROXY_CONTAINER}" \
@@ -574,7 +574,7 @@ run_java_scenario() {
     test || java_exit=$?
   run_bounded "${READINESS_PROBE_TIMEOUT_SECONDS}" "capture Java recorder diagnostics" -- \
     docker logs "${JAVA_PROXY_CONTAINER}" \
-    >"${RAW_DIRECTORY}/apache-kafka-java-4.3.1-proxy.log" 2>&1 || true
+    >"${RAW_DIRECTORY}/apache-kafka-java-4.4.0-proxy.log" 2>&1 || true
   run_bounded "${CLEANUP_COMMAND_TIMEOUT_SECONDS}" "remove Java recorder container" -- \
     docker rm --force "${JAVA_PROXY_CONTAINER}" >/dev/null 2>&1 || true
   return "${java_exit}"
@@ -583,11 +583,12 @@ run_java_scenario() {
 run_confluent_scenario() {
   run_bounded \
     "${DOTNET_SCENARIO_TIMEOUT_SECONDS}" \
-    "Confluent.Kafka 2.15.0 .NET scenario" \
+    "Confluent.Kafka 2.16.0 .NET scenario" \
     --chdir "${DOTNET_WORK_DIRECTORY}" \
     -- env \
     MEMKAFKA_BOOTSTRAP_SERVERS="${ADVERTISED_ADDRESS}" \
     MEMKAFKA_KAFKA_ONLY=true \
+    MEMKAFKA_EXPECTED_CLUSTER_ID="${KAFKA_CLUSTER_ID}" \
     dotnet run --no-restore \
     --project "${REPOSITORY_ROOT}/tests/confluent/MemKafka.Acceptance.csproj"
 }
@@ -615,7 +616,7 @@ run_rust_scenario() {
 run_go_scenario() {
   run_bounded \
     "${GO_SCENARIO_TIMEOUT_SECONDS}" \
-    "franz-go 1.21.6 Go scenario" \
+    "franz-go 1.22.4 Go scenario" \
     --chdir "${REPOSITORY_ROOT}/tests/go-client" \
     -- env \
     MEMKAFKA_BOOTSTRAP_SERVERS="${ADVERTISED_ADDRESS}" \
@@ -735,7 +736,7 @@ run_bounded "${IMAGE_BUILD_TIMEOUT_SECONDS}" "build recorder image" -- \
   --tag "${PROXY_IMAGE}" \
   "${REPOSITORY_ROOT}" >"${LAST_LOG}" 2>&1
 
-start_recorder confluent-kafka-2.15.0 127.0.0.1:0
+start_recorder confluent-kafka-2.16.0 127.0.0.1:0
 readonly ADVERTISED_ADDRESS="${RECORDER_ADDRESS}"
 
 run_bounded "${INFRASTRUCTURE_TIMEOUT_SECONDS}" "create Kafka task network" -- \
@@ -775,12 +776,12 @@ if [[ -z "${KAFKA_CONTAINER_ADDRESS}" ]]; then
   exit 1
 fi
 
-run_host_scenario confluent-kafka-2.15.0 run_confluent_scenario
+run_host_scenario confluent-kafka-2.16.0 run_confluent_scenario
 run_host_scenario confluent-kafka-flow-2.13.2 run_flow_scenario
 
-run_host_scenario apache-kafka-java-4.3.1 run_java_scenario
+run_host_scenario apache-kafka-java-4.4.0 run_java_scenario
 run_host_scenario rskafka-0.6.0 run_rust_scenario
-run_host_scenario franz-go-1.21.6 run_go_scenario
+run_host_scenario franz-go-1.22.4 run_go_scenario
 stop_kafka
 
 printf 'Building Kafbat oracle images...\n'
@@ -793,31 +794,31 @@ run_bounded "${IMAGE_BUILD_TIMEOUT_SECONDS}" "build Kafbat seed image" -- \
 
 readonly KAFBAT_DIRECTORY="${RAW_DIRECTORY}/kafbat"
 mkdir -p "${KAFBAT_DIRECTORY}"
-LAST_LOG="${RAW_DIRECTORY}/kafbat-1.5.0.log"
+LAST_LOG="${RAW_DIRECTORY}/kafbat-1.5.1.log"
 if ! run_bounded \
   "${KAFBAT_SCENARIO_TIMEOUT_SECONDS}" \
-  "Kafbat 1.5.0 oracle scenario" \
+  "Kafbat 1.5.1 oracle scenario" \
   -- env \
   MEMKAFKA_API_VERSION_PROXY_IMAGE="${PROXY_IMAGE}" \
   MEMKAFKA_KAFBAT_SEED_IMAGE="${SEED_IMAGE}" \
   MEMKAFKA_KAFBAT_LOG_DIR="${KAFBAT_DIRECTORY}" \
   "${SCRIPT_DIRECTORY}/kafbat.sh" >"${LAST_LOG}" 2>&1; then
-  printf 'client scenario failed: kafbat-1.5.0\n' >&2
+  printf 'client scenario failed: kafbat-1.5.1\n' >&2
   exit 1
 fi
-if [[ ! -s "${KAFBAT_DIRECTORY}/kafbat-1.5.0.jsonl" ]]; then
-  printf 'recorder captured no requests for kafbat-1.5.0\n' >&2
+if [[ ! -s "${KAFBAT_DIRECTORY}/kafbat-1.5.1.jsonl" ]]; then
+  printf 'recorder captured no requests for kafbat-1.5.1\n' >&2
   exit 1
 fi
 
 normalize_observations \
   "${GENERATED_EVIDENCE}" \
-  "${RAW_DIRECTORY}/confluent-kafka-2.15.0.jsonl" \
+  "${RAW_DIRECTORY}/confluent-kafka-2.16.0.jsonl" \
   "${RAW_DIRECTORY}/confluent-kafka-flow-2.13.2.jsonl" \
-  "${RAW_DIRECTORY}/apache-kafka-java-4.3.1.jsonl" \
+  "${RAW_DIRECTORY}/apache-kafka-java-4.4.0.jsonl" \
   "${RAW_DIRECTORY}/rskafka-0.6.0.jsonl" \
-  "${RAW_DIRECTORY}/franz-go-1.21.6.jsonl" \
-  "${KAFBAT_DIRECTORY}/kafbat-1.5.0.jsonl"
+  "${RAW_DIRECTORY}/franz-go-1.22.4.jsonl" \
+  "${KAFBAT_DIRECTORY}/kafbat-1.5.1.jsonl"
 
 if ! validate_evidence "${GENERATED_EVIDENCE}"; then
   printf 'normalized Kafka API version evidence failed schema validation\n' >&2

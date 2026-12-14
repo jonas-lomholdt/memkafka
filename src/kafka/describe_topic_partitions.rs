@@ -18,7 +18,7 @@ use crate::broker::{
     topics::{TopicError, TopicMetadata},
 };
 
-use super::discovery::TOPIC_AUTHORIZED_OPERATIONS;
+use super::discovery::{LEADER_EPOCH, TOPIC_AUTHORIZED_OPERATIONS};
 
 fn selected_names(
     request: &DescribeTopicPartitionsRequest,
@@ -154,7 +154,7 @@ fn success_topic(
                                 .expect("Kafka partition index fits in a signed integer"),
                         )
                         .with_leader_id(BrokerId::from(broker_id))
-                        .with_leader_epoch(0)
+                        .with_leader_epoch(LEADER_EPOCH)
                         .with_replica_nodes(vec![BrokerId::from(broker_id)])
                         .with_isr_nodes(vec![BrokerId::from(broker_id)])
                         .with_eligible_leader_replicas(Some(Vec::new()))

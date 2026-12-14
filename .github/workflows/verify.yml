@@ -140,7 +140,7 @@ jobs:
       - name: Install Go 1.27
         uses: actions/setup-go@v7
         with:
-          go-version: "1.27.0"
+          go-version: "1.27.5"
           cache-dependency-path: tests/go-client/go.sum
 
       - name: Check pure-Rust client formatting
@@ -200,10 +200,13 @@ jobs:
 
       - name: Run Confluent.Kafka 2.13.2 flow compatibility container tests
         env:
-          MEMKAFKA_BOOTSTRAP_SERVERS: 127.0.0.1:9092
-        run: >-
-          dotnet run --no-restore
-          --project tests/flow-compat/MemKafka.FlowCompatibility.csproj
+          MEMKAFKA_BOOTSTRAP_SERVERS: 127.0.0.1:19092
+        run: |
+          broker=$(docker run --detach --rm --publish 127.0.0.1:19092:9092 memkafka:ci \
+            --kafka-listen 0.0.0.0:9092 --kafka-advertised-address "$MEMKAFKA_BOOTSTRAP_SERVERS" \
+            --force-auto-create-topics true)
+          trap 'docker rm --force "$broker"' EXIT
+          dotnet run --no-restore --project tests/flow-compat/MemKafka.FlowCompatibility.csproj
 
       - name: Run Apache Kafka Java client black-box tests
         env:

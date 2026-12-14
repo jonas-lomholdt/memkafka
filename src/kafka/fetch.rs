@@ -11,9 +11,17 @@ use kafka_protocol::{
 };
 use tokio::time::{Instant, sleep_until};
 
+use super::discovery::LEADER_EPOCH;
 use crate::broker::{BrokerState, partition::FetchError};
 
 pub(crate) async fn response(request: &FetchRequest, broker: &BrokerState) -> FetchResponse {
+    // Full Fetch requests (initial or final epoch) can always be served without
+    // caching a session. Returning session ID zero keeps clients in full mode.
+    if !matches!(request.session_epoch, -1 | 0) {
+        return FetchResponse::default()
+            .with_error_code(ResponseError::FetchSessionIdNotFound.code());
+    }
+
     let max_wait = u64::try_from(request.max_wait_ms).unwrap_or(0);
     let min_bytes = usize::try_from(request.min_bytes).unwrap_or(0);
     let deadline = Instant::now() + Duration::from_millis(max_wait);
@@ -116,9 +124,14 @@ async fn partition_response(
         return error_partition(request.partition, ResponseError::UnknownTopicOrPartition);
     };
 
+    if request.current_leader_epoch > LEADER_EPOCH {
+        return error_partition(request.partition, ResponseError::UnknownLeaderEpoch);
+    }
+
     match log.fetch(request.fetch_offset, max_bytes).await {
         Ok(snapshot) => PartitionData::default()
             .with_partition_index(request.partition)
+            .with_log_start_offset(0)
             .with_high_watermark(snapshot.high_watermark)
             .with_last_stable_offset(snapshot.high_watermark)
             .with_aborted_transactions(Some(Vec::new()))

@@ -65,6 +65,15 @@ try
     }
     AssertTopicPartitions(autoMetadata, autoTopic, 2);
     Console.WriteLine("pass   metadata auto-creates two partitions");
+    var expectedClusterId = Environment.GetEnvironmentVariable("MEMKAFKA_EXPECTED_CLUSTER_ID")
+        ?? "memkafka";
+    var clusterId = admin.ClusterId(TimeSpan.FromSeconds(5));
+    if (clusterId != expectedClusterId)
+    {
+        throw new InvalidOperationException(
+            $"expected cluster ID '{expectedClusterId}', received '{clusterId}'");
+    }
+    Console.WriteLine($"pass   cluster ID is {clusterId}");
     if (string.Equals(
         Environment.GetEnvironmentVariable("MEMKAFKA_METADATA_ONLY"),
         "true",
@@ -88,6 +97,7 @@ try
     var explicitMetadata = admin.GetMetadata(explicitTopic, TimeSpan.FromSeconds(5));
     AssertTopicPartitions(explicitMetadata, explicitTopic, 6);
     Console.WriteLine("pass   explicit topic has six partitions");
+    await RecordBatchAcceptance.AssertRoundTripAsync(bootstrapServers, explicitTopic);
 
     await AssertPartitionSelectionAfterExplicitTopicCreation(admin, bootstrapServers);
     Console.WriteLine(
@@ -148,8 +158,8 @@ try
 
     Console.WriteLine(
         kafkaOnly
-            ? "PASS   Confluent.Kafka 2.15.0 Kafka-only black-box acceptance"
-            : "PASS   Confluent.Kafka and Schema Registry Avro 2.15.0 black-box acceptance");
+            ? "PASS   Confluent.Kafka 2.16.0 Kafka-only black-box acceptance"
+            : "PASS   Confluent.Kafka and Schema Registry Avro 2.16.0 black-box acceptance");
 }
 finally
 {

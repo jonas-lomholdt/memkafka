@@ -14,10 +14,10 @@
         "max": 13
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "franz-go-1.21.6",
+        "franz-go-1.22.4",
         "rskafka-0.6.0"
       ]
     },
@@ -26,18 +26,18 @@
       "name": "Fetch",
       "supported": {
         "min": 4,
-        "max": 4
+        "max": 10
       },
       "kafka43": {
         "min": 4,
         "max": 18
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "franz-go-1.21.6",
-        "kafbat-1.5.0",
+        "franz-go-1.22.4",
+        "kafbat-1.5.1",
         "rskafka-0.6.0"
       ]
     },
@@ -53,11 +53,11 @@
         "max": 11
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "franz-go-1.21.6",
-        "kafbat-1.5.0",
+        "franz-go-1.22.4",
+        "kafbat-1.5.1",
         "rskafka-0.6.0"
       ]
     },
@@ -73,11 +73,11 @@
         "max": 13
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "franz-go-1.21.6",
-        "kafbat-1.5.0",
+        "franz-go-1.22.4",
+        "kafbat-1.5.1",
         "rskafka-0.6.0"
       ]
     },
@@ -93,7 +93,7 @@
         "max": 10
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0"
+        "confluent-kafka-2.16.0"
       ]
     },
     {
@@ -108,9 +108,9 @@
         "max": 10
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "kafbat-1.5.0"
+        "kafbat-1.5.1"
       ]
     },
     {
@@ -125,9 +125,9 @@
         "max": 6
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "kafbat-1.5.0"
+        "kafbat-1.5.1"
       ]
     },
     {
@@ -142,7 +142,7 @@
         "max": 9
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2"
       ]
     },
@@ -158,7 +158,7 @@
         "max": 4
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2"
       ]
     },
@@ -174,7 +174,7 @@
         "max": 5
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2"
       ]
     },
@@ -190,7 +190,7 @@
         "max": 5
       },
       "proofScenarios": [
-        "confluent-kafka-2.15.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2"
       ]
     },
@@ -206,7 +206,7 @@
         "max": 6
       },
       "proofScenarios": [
-        "kafbat-1.5.0"
+        "kafbat-1.5.1"
       ]
     },
     {
@@ -221,7 +221,7 @@
         "max": 5
       },
       "proofScenarios": [
-        "kafbat-1.5.0"
+        "kafbat-1.5.1"
       ]
     },
     {
@@ -236,11 +236,11 @@
         "max": 4
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "franz-go-1.21.6",
-        "kafbat-1.5.0",
+        "franz-go-1.22.4",
+        "kafbat-1.5.1",
         "rskafka-0.6.0"
       ]
     },
@@ -256,10 +256,10 @@
         "max": 7
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2",
-        "franz-go-1.21.6",
+        "franz-go-1.22.4",
         "rskafka-0.6.0"
       ]
     },
@@ -275,8 +275,8 @@
         "max": 6
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1",
-        "confluent-kafka-2.15.0",
+        "apache-kafka-java-4.4.0",
+        "confluent-kafka-2.16.0",
         "confluent-kafka-flow-2.13.2"
       ]
     },
@@ -292,7 +292,7 @@
         "max": 4
       },
       "proofScenarios": [
-        "kafbat-1.5.0"
+        "kafbat-1.5.1"
       ]
     },
     {
@@ -307,7 +307,7 @@
         "max": 2
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1"
+        "apache-kafka-java-4.4.0"
       ]
     },
     {
@@ -322,7 +322,7 @@
         "max": 0
       },
       "proofScenarios": [
-        "apache-kafka-java-4.3.1"
+        "apache-kafka-java-4.4.0"
       ]
     }
   ]

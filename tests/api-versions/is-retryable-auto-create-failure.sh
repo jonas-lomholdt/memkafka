@@ -14,7 +14,7 @@ if grep -E '^timed out after [0-9]+s: ' "${FAILURE_LOG}" >/dev/null; then
 fi
 
 case "${SCENARIO}" in
-  confluent-kafka-2.15.0)
+  confluent-kafka-2.16.0)
     grep -F "metadata for 'auto-" "${FAILURE_LOG}" >/dev/null \
       && grep -F 'failed: UnknownTopicOrPart' "${FAILURE_LOG}" >/dev/null
     ;;

@@ -14,20 +14,15 @@ try
 {
     var probeMode = Environment.GetEnvironmentVariable("MEMKAFKA_API_VERSION_PROBE")
         ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
-    string bootstrapServers;
-    if (probeMode)
+    var bootstrapServers = Environment.GetEnvironmentVariable("MEMKAFKA_BOOTSTRAP_SERVERS");
+    if (string.IsNullOrWhiteSpace(bootstrapServers))
     {
-        bootstrapServers = Environment.GetEnvironmentVariable("MEMKAFKA_BOOTSTRAP_SERVERS")
-            ?? throw new InvalidOperationException(
-                "MEMKAFKA_BOOTSTRAP_SERVERS is required when MEMKAFKA_API_VERSION_PROBE=true");
-        if (string.IsNullOrWhiteSpace(bootstrapServers))
+        if (probeMode)
         {
             throw new InvalidOperationException(
                 "MEMKAFKA_BOOTSTRAP_SERVERS is required when MEMKAFKA_API_VERSION_PROBE=true");
         }
-    }
-    else
-    {
+
         var binaryName = OperatingSystem.IsWindows() ? "memkafka.exe" : "memkafka";
         var binary = Environment.GetEnvironmentVariable("MEMKAFKA_BINARY")
             ?? Path.Combine(repositoryRoot, "target", "debug", binaryName);
@@ -94,6 +89,7 @@ try
         AssertTopicPartitions(admin.GetMetadata(topic, TimeSpan.FromSeconds(5)), topic, 2);
     }
     AssertAssignedTopics(assignment, topics);
+    await RecordBatchAcceptance.AssertRoundTripAsync(bootstrapServers, topics[0]);
 
     var idempotentTopic = $"flow-idempotent-{suffix}";
     await admin.CreateTopicsAsync(

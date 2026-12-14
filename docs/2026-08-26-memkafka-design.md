@@ -1,7 +1,7 @@
 # MemKafka v0.1 Design Specification
 
 **Date:** 2026-08-26  
-**Updated:** 2026-09-02
+**Updated:** 2026-12-14
 **Status:** Implemented
 
 **Implementation:** Kafka delivery, offsets, modern topic and cluster discovery, multi-member cooperative-sticky classic groups, forced consumer-topic creation, group-aware Kafbat UI message browsing, non-transactional idempotent production, and the Avro Schema Registry subset are complete and covered by pinned black-box clients and focused protocol tests.
@@ -141,9 +141,9 @@ memkafka process
 
 ### 5.1 Modern Rust baseline
 
-MemKafka starts on **Rust 1.98.0 stable**, the current stable release when this specification was written, and uses the **Rust 2024 edition**. The repository pins that toolchain in `rust-toolchain.toml` for reproducible builds and declares `edition = "2024"` plus `rust-version = "1.98"` in `Cargo.toml`.
+MemKafka pins **Rust 1.100.1 stable** in `rust-toolchain.toml` and uses the **Rust 2024 edition** with `rust-version = "1.100"`. The native and Docker builds use the same toolchain.
 
-This is a latest-stable policy, not a permanent Rust 1.98 ceiling:
+The latest-stable policy applies to each release.
 
 - before every MemKafka release, update the pinned toolchain to the newest stable Rust release and run the full test suite;
 - use stable Rust features and modern 2024-edition idioms; do not depend on nightly feature gates unless a concrete blocker is documented and deliberately accepted;
@@ -156,7 +156,7 @@ This is a latest-stable policy, not a permanent Rust 1.98 ceiling:
 
 The initial dependency direction is current stable releases of Tokio for the runtime, Bytes for owned wire buffers, Axum/Tower for HTTP, `tracing` for diagnostics, and a maintained generated Kafka protocol crate. Dependency choices remain replaceable implementation details: behavior is defined by the real-client tests, not by a particular framework.
 
-References: [Rust 1.98.0 release announcement](https://blog.rust-lang.org/2026/08/20/Rust-1.98.0/) and [Rust 2024 Edition Guide](https://doc.rust-lang.org/edition-guide/rust-2024/).
+See the [Rust 2024 Edition Guide](https://doc.rust-lang.org/edition-guide/rust-2024/).
 
 The implementation should use generated Kafka protocol types from a maintained Rust protocol crate rather than hand-writing every request and response codec. The exact crate version and advertised Kafka API-version matrix are pinned with the v0.1 test dependencies. MemKafka must advertise only API versions it actually implements; unsupported API keys or versions return the appropriate protocol error instead of being accepted optimistically.
 
@@ -199,7 +199,7 @@ The initial Kafka API surface includes the narrow version set needed for these b
 - `DescribeCluster`
 - `DescribeTopicPartitions`
 
-The current advertised windows are `Produce 7`, `Fetch 4`, `ListOffsets 3`, `Metadata 4-13`, `ApiVersions 3-4`, `CreateTopics 4-7`, `FindCoordinator 2`, `JoinGroup 5`, `SyncGroup 3`, `Heartbeat 3`, `LeaveGroup 1-3`, `OffsetCommit 7`, `OffsetFetch 5`, `ListGroups 0`, `DescribeGroups 0`, `InitProducerId 0`, read-only `DescribeConfigs 1`, `DescribeCluster 2`, and `DescribeTopicPartitions 0`. That is exactly 19 advertised APIs.
+The current advertised windows are `Produce 7`, `Fetch 4-10`, `ListOffsets 3`, `Metadata 4-13`, `ApiVersions 3-4`, `CreateTopics 4-7`, `FindCoordinator 2`, `JoinGroup 5`, `SyncGroup 3`, `Heartbeat 3`, `LeaveGroup 1-3`, `OffsetCommit 7`, `OffsetFetch 5`, `ListGroups 0`, `DescribeGroups 0`, `InitProducerId 0`, read-only `DescribeConfigs 1`, `DescribeCluster 2`, and `DescribeTopicPartitions 0`. That is exactly 19 advertised APIs.
 
 Every topic receives one non-nil UUID when it is created. Name and UUID indexes are updated atomically, and Metadata, CreateTopics, and DescribeTopicPartitions return the same identity. The UUID remains stable for that process lifetime and intentionally changes after restart because topic state is not persisted.
 
@@ -270,6 +270,8 @@ Producer allocation and partition append validation are serialized only around t
 Transactional IDs, transactional batches, control batches, producer epoch recovery, and exactly-once transactions remain unsupported. `InitProducerId` with a transactional ID fails clearly, and MemKafka does not advertise transaction-coordinator APIs.
 
 ### 7.2 Fetch
+
+MemKafka supports full Fetch requests from v4 through v10. Starting with v5 a successful partition reports log start offset zero. For v7 and later, initial and final epochs return a full response with session ID zero. An incremental request receives `FETCH_SESSION_ID_NOT_FOUND` so clients can retry a full fetch. The broker retains no session state. From v9 it accepts the unknown epoch sentinel or the single leader epoch zero and reports `UNKNOWN_LEADER_EPOCH` for future epochs. Fetch v10 together with Produce v7 lets librdkafka negotiate Zstandard.
 
 For a requested offset, MemKafka locates the first stored batch whose `last_offset` is greater than or equal to the requested offset. It returns complete Kafka batches from that point. Returning a complete batch when the requested offset falls inside it is required so compressed batches never need to be decompressed and rebuilt by the broker.
 
@@ -454,7 +456,7 @@ Testing has three layers:
 2. **State-machine and concurrency tests** validate interleavings, timeouts, rebalance generations, unique offsets, and wake-up behavior with deterministic time where possible.
 3. **Black-box compatibility tests** start the real compiled `memkafka` process and communicate only through its Kafka and HTTP endpoints using real clients.
 
-Internal Rust tests are necessary but never sufficient to claim client compatibility. The v0.1 acceptance suite pins a supported `Confluent.Kafka` minor line and the matching Confluent Schema Registry Avro packages. Independent metadata, topic-creation, and baseline delivery checks also pin the Apache Kafka Java client, a pure-Rust client, and a pure-Go client. The release notes record those exact versions.
+Internal Rust tests are necessary but never sufficient to claim client compatibility. The v0.1 acceptance suite pins `Confluent.Kafka`, `Confluent.SchemaRegistry`, and `Confluent.SchemaRegistry.Serdes.Avro` at 2.16.0. Independent metadata, topic-creation, and baseline delivery checks also pin the Apache Kafka Java client, a pure-Rust client, and a pure-Go client. The release notes record those exact versions.
 
 ### 12.1 Broker and producer acceptance
 
@@ -473,9 +475,10 @@ The first four metadata and topic-creation scenarios and the baseline publish/co
 - let librdkafka perform keyed and sticky partition selection across multiple partitions;
 - handle concurrent producers without duplicate offsets;
 - return correct earliest/latest offsets and watermarks;
-- round-trip uncompressed, gzip, snappy, lz4, and zstd batches produced by the real client;
+- verify the selected codec and round-trip uncompressed, gzip, Snappy, LZ4, and Zstandard batches with both .NET clients, including binary headers and timestamps;
+- verify the cluster ID through the Confluent.Kafka 2.16.0 client extension;
 - long-poll an empty Fetch, wake it on Produce, and time it out correctly.
-- use Apache Kafka Java 4.3.1 `Admin.describeCluster()` and observe cluster `memkafka`, broker `1`, and controller `1`;
+- use Apache Kafka Java 4.4.0 `Admin.describeCluster()` and observe cluster `memkafka`, broker `1`, and controller `1`;
 - observe the same non-zero topic UUID through CreateTopics, ListTopics, and DescribeTopics;
 - describe multiple topics through `DescribeTopicPartitions v0` with a response partition limit and receive every partition transparently across pages.
 
@@ -535,7 +538,7 @@ Using the real `CachedSchemaRegistryClient`, `AvroSerializer`, and `AvroDeserial
 
 ### 12.5 Kafbat UI acceptance
 
-The CI black-box suite pins `ghcr.io/kafbat/kafka-ui:v1.5.0@sha256:7cda86a33344160309fdb65146332e4da65db81a945614f2fe32e210803f6fd1` and runs it with MemKafka on an isolated Docker network. Kafbat receives only MemKafka's advertised Kafka address and Schema Registry URL; it must not use an internal test hook or direct access to broker state.
+The CI black-box suite pins `ghcr.io/kafbat/kafka-ui:v1.5.1@sha256:c0585fdfed6a9b8adedc3b0965113d4a84f292d61e58a2c7dcc603394defb7d1` and runs it with MemKafka on an isolated Docker network. Kafbat receives only MemKafka's advertised Kafka address and Schema Registry URL; it must not use an internal test hook or direct access to broker state.
 
 The test must:
 

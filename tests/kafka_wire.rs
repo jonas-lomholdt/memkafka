@@ -398,7 +398,7 @@ async fn api_versions_v3_round_trips_with_correlation_id() {
     assert_api_range(&response, ApiKey::CreateTopics, 4, 7);
     assert_api_range(&response, ApiKey::Produce, 7, 7);
     assert_api_range(&response, ApiKey::ListOffsets, 3, 3);
-    assert_api_range(&response, ApiKey::Fetch, 4, 4);
+    assert_api_range(&response, ApiKey::Fetch, 4, 10);
     assert_api_range(&response, ApiKey::FindCoordinator, 2, 2);
     assert_api_range(&response, ApiKey::JoinGroup, 5, 5);
     assert_api_range(&response, ApiKey::SyncGroup, 3, 3);
@@ -483,7 +483,7 @@ async fn tcp_api_versions_keeps_connection_open_for_multiple_requests() {
         assert_api_range(&body, ApiKey::CreateTopics, 4, 7);
         assert_api_range(&body, ApiKey::Produce, 7, 7);
         assert_api_range(&body, ApiKey::ListOffsets, 3, 3);
-        assert_api_range(&body, ApiKey::Fetch, 4, 4);
+        assert_api_range(&body, ApiKey::Fetch, 4, 10);
         assert_api_range(&body, ApiKey::FindCoordinator, 2, 2);
         assert_api_range(&body, ApiKey::JoinGroup, 5, 5);
         assert_api_range(&body, ApiKey::SyncGroup, 3, 3);
@@ -4186,6 +4186,80 @@ async fn list_offsets_v3_reports_earliest_latest_and_partition_errors() {
 }
 
 #[tokio::test]
+async fn fetch_versions_return_full_batches_and_decline_incremental_sessions() {
+    let dispatcher = test_dispatcher_for(test_broker_state(true));
+    let batch = record_batch(&["zero", "one"]);
+    dispatch_produce_request(
+        &dispatcher,
+        150,
+        -1,
+        None,
+        vec![produce_topic(
+            "events",
+            vec![produce_partition(0, batch.clone())],
+        )],
+    )
+    .await;
+
+    for version in 4..=10 {
+        let mut topic = fetch_topic("events", vec![(0, 0, i32::MAX)]);
+        if version >= 9 {
+            topic.partitions[0].current_leader_epoch = 0;
+        }
+        let request = FetchRequest::default()
+            .with_session_epoch(if version >= 7 { 0 } else { -1 })
+            .with_topics(vec![topic]);
+        let response = dispatch_versioned_fetch(&dispatcher, version, request.clone()).await;
+        assert_eq!(response.error_code, 0);
+        assert_eq!(response.session_id, 0);
+        let partition = &response.responses[0].partitions[0];
+        assert_eq!(partition.error_code, 0);
+        assert_eq!(
+            partition.log_start_offset,
+            if version >= 5 { 0 } else { -1 }
+        );
+        assert_eq!(partition.high_watermark, 2);
+        assert_eq!(partition.records.as_ref(), Some(&batch));
+
+        if version >= 7 {
+            let incremental = request.clone().with_session_id(99).with_session_epoch(1);
+            let error = dispatch_versioned_fetch(&dispatcher, version, incremental).await;
+            assert_eq!(
+                error.error_code,
+                ResponseError::FetchSessionIdNotFound.code()
+            );
+            assert!(error.responses.is_empty());
+        }
+        if version >= 9 {
+            let mut future = request;
+            future.topics[0].partitions[0].current_leader_epoch = 1;
+            let response = dispatch_versioned_fetch(&dispatcher, version, future).await;
+            let partition = &response.responses[0].partitions[0];
+            assert_eq!(
+                partition.error_code,
+                ResponseError::UnknownLeaderEpoch.code()
+            );
+            assert_eq!(partition.records, Some(Bytes::new()));
+        }
+    }
+}
+
+async fn dispatch_versioned_fetch(
+    dispatcher: &Dispatcher,
+    version: i16,
+    request: FetchRequest,
+) -> FetchResponse {
+    let encoded = encode_request_kind(ApiKey::Fetch, version, 151, RequestKind::Fetch(request));
+    let bytes = exchange_with_dispatcher(dispatcher, encoded).await;
+    let (header, response) = decode_response_kind(ApiKey::Fetch, version, bytes);
+    assert_eq!(header.correlation_id, 151);
+    let ResponseKind::Fetch(response) = response else {
+        panic!("expected Fetch response")
+    };
+    response
+}
+
+#[tokio::test]
 async fn fetch_v4_returns_ordered_records_watermarks_and_partition_errors() {
     let broker = test_broker_state(true);
     let dispatcher = test_dispatcher_for(broker);
@@ -4625,15 +4699,15 @@ fn produce_request(acks: i16) -> ProduceRequest {
         ])
 }
 
-fn fetch_boundary_request(_: i16) -> RequestKind {
+fn fetch_boundary_request(version: i16) -> RequestKind {
     RequestKind::Fetch(
         FetchRequest::default()
             .with_replica_id(BrokerId::from(-1))
             .with_max_wait_ms(0)
             .with_min_bytes(0)
             .with_max_bytes(4_096)
-            .with_session_id(99)
-            .with_session_epoch(4)
+            .with_session_id(if version > 10 { 99 } else { 0 })
+            .with_session_epoch(if version > 10 { 4 } else { 0 })
             .with_topics(vec![
                 FetchTopic::default()
                     .with_topic(topic_name("boundary-fetch-a"))
@@ -6347,7 +6421,7 @@ fn assert_api_versions_supported(request: &RequestKind, response: &ResponseKind,
             .collect::<Vec<_>>(),
         vec![
             (ApiKey::Produce as i16, 7, 7),
-            (ApiKey::Fetch as i16, 4, 4),
+            (ApiKey::Fetch as i16, 4, 10),
             (ApiKey::ListOffsets as i16, 3, 3),
             (ApiKey::Metadata as i16, 4, 13),
             (ApiKey::OffsetCommit as i16, 7, 7),

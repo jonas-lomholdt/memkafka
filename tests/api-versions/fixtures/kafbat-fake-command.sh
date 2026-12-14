@@ -103,10 +103,10 @@ case "${0##*/}" in
         exit 0
         ;;
       run)
-        if [[ " $* " == *" --scenario kafbat-1.5.0 "* \
+        if [[ " $* " == *" --scenario kafbat-1.5.1 "* \
           && "${FAKE_RECORDER_WRITES:-true}" == true ]]; then
-          printf '{"scenario":"kafbat-1.5.0","apiKey":18,"apiVersion":3,"clientId":"fake"}\n' \
-            >>"${FAKE_LOG_DIR}/kafbat-1.5.0.jsonl"
+          printf '{"scenario":"kafbat-1.5.1","apiKey":18,"apiVersion":3,"clientId":"fake"}\n' \
+            >>"${FAKE_LOG_DIR}/kafbat-1.5.1.jsonl"
         fi
         printf 'fake-container-id\n'
         ;;

@@ -4,13 +4,13 @@
 
 MemKafka is a fast, single-binary, in-memory Kafka-compatible broker for local development and integration tests. The same process exposes a Confluent-compatible Avro Schema Registry API.
 
-> **Current status:** topic discovery, topic creation, Produce, Fetch, ListOffsets, partition ordering, and repeat delivery from an uncommitted offset work through four independent clients: Confluent.Kafka 2.15.0, Apache Kafka Java 4.3.1, rskafka 0.6.0, and franz-go 1.21.6. Java 4.3.1 also proves modern cluster discovery, stable topic UUIDs across Admin calls, and transparent topic-partition pagination. Confluent.Kafka passes cooperative-sticky A/B/C rebalancing, automatic and explicit commits, and real Avro Schema Registry publish/consume through the pinned 2.15.0 serializer. A separate Confluent.Kafka 2.13.2 flow-profile suite proves consumer subscription auto-creation in force mode and idempotent publish/consume. Kafbat UI v1.5.0 discovers MemKafka and browses exact string and decoded Avro records with an active consumer group.
+> **Tested clients** include Confluent.Kafka and Schema Registry Avro 2.16.0, Apache Kafka Java 4.4.0, rskafka 0.6.0, franz-go 1.22.4, and Kafbat UI 1.5.1. A separate Confluent.Kafka 2.13.2 suite covers forced topic creation and idempotent delivery.
 
 MemKafka is test infrastructure. It is not intended for production, and all state disappears when the process exits.
 
 ## Run locally
 
-You need the Rust version pinned in `rust-toolchain.toml`.
+Use Rust 1.100.1 as pinned in `rust-toolchain.toml`.
 
 ```bash
 cargo run
@@ -147,18 +147,20 @@ The v0.1 target is an unmodified real `Confluent.Kafka` client plus Confluent's 
 
 | Integration | Pinned version | Metadata and topics | Produce and Fetch | Groups and commits | Schema Registry and Avro | UI message browsing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Confluent.Kafka (.NET) | 2.15.0 | ✅ | ✅ | ✅ | ✅ | — |
+| Confluent.Kafka (.NET) | 2.16.0 | ✅ | ✅ | ✅ | ✅ | — |
 | Confluent.Kafka flow profile (.NET) | 2.13.2 | ✅ forced subscriptions | ✅ idempotent | ✅ assignment | — | — |
-| Apache Kafka Java client | 4.3.1 | ✅ | ✅ | — | — | — |
+| Apache Kafka Java client | 4.4.0 | ✅ | ✅ | — | — | — |
 | rskafka (Rust) | 0.6.0 | ✅ | ✅ | — | — | — |
-| franz-go (Go) | 1.21.6 | ✅ | ✅ | — | — | — |
-| Kafbat UI | 1.5.0 | ✅ | Fetch only | ✅ read-only | ✅ Avro decode | ✅ |
+| franz-go (Go) | 1.22.4 | ✅ | ✅ | — | — | — |
+| Kafbat UI | 1.5.1 | ✅ | Fetch only | ✅ read-only | ✅ Avro decode | ✅ |
 
 `✅` means the capability is verified by a black-box CI test. `✅ forced subscriptions` requires starting MemKafka with `--force-auto-create-topics true`. `—` means it is not covered by that integration's suite, not that it is known to be incompatible. The Kafbat test browses string and Confluent-framed Avro records produced by an independent franz-go client.
 
-Wire schemas are generated from Kafka 4.3.1. Only versions in the compatibility table's Supported column are advertised and behaviorally implemented. Schema availability is not an API-support promise.
+**Upgrading an older .NET application?** Confluent.Kafka 2.3.0 and 2.6.0 can select legacy MessageSet records even after negotiating Produce v7. This causes invalid-message errors or timeouts ([issue #3](https://github.com/jonas-lomholdt/memkafka/issues/3)). Upgrade to Confluent.Kafka 2.16.0 and use matching Schema Registry packages for Avro.
 
-The current black-box suite passes independently with Confluent.Kafka 2.15.0, Apache Kafka Java 4.3.1, pure-Rust rskafka 0.6.0, and pure-Go franz-go 1.21.6 for:
+The wire schemas and reference broker remain pinned to Kafka 4.3.1. The Java 4.4.0 and franz-go 1.22.4 clients probe ApiVersions v5 and retry with v4 after the broker returns `UNSUPPORTED_VERSION`.
+
+The current black-box suite passes independently with Confluent.Kafka 2.16.0, Apache Kafka Java 4.4.0, pure-Rust rskafka 0.6.0, and pure-Go franz-go 1.22.4 for:
 
 - `ApiVersions` negotiation;
 - Metadata lookup and automatic topic creation with two default partitions;
@@ -169,9 +171,11 @@ The current black-box suite passes independently with Confluent.Kafka 2.15.0, Ap
 - ten sequential records observed at contiguous offsets in partition order;
 - a second read from offset `0` without a commit, demonstrating in-process at-least-once redelivery.
 
-The Apache Kafka Java 4.3.1 suite additionally calls the real `Admin.describeCluster()` API, creates two topics, and verifies that CreateTopics, ListTopics, and DescribeTopics all report the same non-zero UUID for each topic. It sets a two-partition response limit while describing five partitions across those topics, proving that `DescribeTopicPartitions` pagination is transparent to the public Admin API.
+The Apache Kafka Java 4.4.0 suite additionally calls the real `Admin.describeCluster()` API, creates two topics, and verifies that CreateTopics, ListTopics, and DescribeTopics all report the same non-zero UUID for each topic. It sets a two-partition response limit while describing five partitions across those topics, proving that `DescribeTopicPartitions` pagination is transparent to the public Admin API.
 
 Topic UUIDs are stable for the lifetime of one MemKafka process. Because the catalog is memory-only, UUIDs intentionally change after restart; they are identities for one broker lifetime, not persisted identities.
+
+Both .NET suites check the actual record format and codec selected by librdkafka. They round-trip keys, values, binary headers and timestamps with no compression, gzip, Snappy, LZ4 and Zstandard. The 2.16.0 suite also verifies that `admin.ClusterId(timeout)` returns `memkafka`.
 
 The Confluent.Kafka suite additionally proves real asynchronous Join/Sync barriers with `cooperative-sticky`; disjoint full coverage of six partitions across consumers A, B, and C; successive incremental rounds; graceful-leave and session-expiry redistribution; explicit seeking and latest reset; automatic and explicit commit restart recovery; independent group offsets; and redelivery after restarting without a commit.
 
@@ -179,15 +183,17 @@ The same pinned .NET suite uses `CachedSchemaRegistryClient`, `AvroSerializer<Ge
 
 The separate pinned Confluent.Kafka 2.13.2 flow-profile suite proves that consumer subscriptions auto-create absent named topics in force mode, receive a real group assignment, and publish and consume ordered records through an idempotent producer.
 
-The pinned Kafbat UI v1.5.0 suite keeps its cluster online with an active consumer group, verifies that the group is visible read-only, independently produces unique string and Avro records, and observes both topics through Kafbat's API. It requires Kafbat's message browser to return the exact string value and decoded Avro JSON through the `SchemaRegistry` serde, including the registered subject instead of falling back to raw bytes.
+The pinned Kafbat UI v1.5.1 suite keeps its cluster online with an active consumer group, verifies that the group is visible read-only, independently produces unique string and Avro records, and observes both topics through Kafbat's API. It requires Kafbat's message browser to return the exact string value and decoded Avro JSON through the `SchemaRegistry` serde, including the registered subject instead of falling back to raw bytes.
 
 For Schema Registry interoperability, MemKafka exposes `GET /schemas/ids/{id}/versions` and returns every subject/version pair associated with that global schema ID. Unknown IDs return Confluent error `40403`.
 
 MemKafka supports non-transactional idempotent production: it allocates process-local producer IDs at epoch `0`, validates producer identity and per-partition sequence numbers, and deduplicates exact recent retries without appending them again.
 
-The broker currently advertises `Produce 7`, `Fetch 4`, `ListOffsets 3`, `Metadata 4-13`, `ApiVersions 3-4`, `CreateTopics 4-7`, `FindCoordinator 2`, `JoinGroup 5`, `SyncGroup 3`, `Heartbeat 3`, `LeaveGroup 1-3`, `OffsetCommit 7`, `OffsetFetch 5`, `ListGroups 0`, `DescribeGroups 0`, `InitProducerId 0`, read-only `DescribeConfigs 1`, `DescribeCluster 2`, and `DescribeTopicPartitions 0`.
+The broker currently advertises `Produce 7`, `Fetch 4-10`, `ListOffsets 3`, `Metadata 4-13`, `ApiVersions 3-4`, `CreateTopics 4-7`, `FindCoordinator 2`, `JoinGroup 5`, `SyncGroup 3`, `Heartbeat 3`, `LeaveGroup 1-3`, `OffsetCommit 7`, `OffsetFetch 5`, `ListGroups 0`, `DescribeGroups 0`, `InitProducerId 0`, read-only `DescribeConfigs 1`, `DescribeCluster 2`, and `DescribeTopicPartitions 0`.
 
-Those are the contiguous wire-version windows MemKafka supports today. In the generated [Kafka API capability manifest](docs/compatibility/kafka-api-capabilities.json), `supported.min` preserves the current-client floor and `supported.max` is the present implementation ceiling. They are not a claim that all 19 APIs are behaviorally complete.
+Fetch v10 enables Zstandard negotiation with librdkafka. MemKafka serves full Fetch requests and returns session ID zero. It does not cache incremental Fetch sessions.
+
+In the generated [Kafka API capability manifest](docs/compatibility/kafka-api-capabilities.json), `supported.min` preserves the current-client floor and `supported.max` is the present implementation ceiling. They are not a claim that all 19 APIs are behaviorally complete.
 
 The `kafka43` object is Apache Kafka 4.3’s complete stable request-version range and is reference data only—not MemKafka support or a target window. The separate [pinned-client request evidence](docs/compatibility/kafka-4.3-client-requests.json) records the concrete versions requested by each current client against Apache Kafka 4.3.1. For an advertised API, the parity target is derived conceptually from the evidence-backed current-client floor through `kafka43.max`, subject to semantic coverage. The manifest does not materialize that derived parity target as a separate field. Versions below the floor remain outside the compatibility target even when they appear in the full `kafka43` range.
 
@@ -197,9 +203,9 @@ MemKafka targets Apache Kafka 4.3 and the pinned current-client matrix, not lega
 
 See the [Kafka API parity roadmap](docs/kafka-api-parity-roadmap.md) for the Kafka 4.3 gap matrix and recommended execution order.
 
-CI runs the Confluent Kafka + Avro suite against both the native binary and its Docker image, runs the pinned Confluent.Kafka 2.13.2 flow-profile runner against a native broker in forced-topic mode, then runs separate Java 25, Rust, Go 1.27, and Kafbat UI suites against the image.
+CI runs both .NET suites against native and Docker brokers. The 2.13.2 suite requires `--force-auto-create-topics true` when you supply an external broker via `MEMKAFKA_BOOTSTRAP_SERVERS`. CI also runs Java 25, Rust, Go 1.27, and Kafbat UI suites against the image.
 
-It excludes persistence, replication, transactional IDs, transactional and control batches, transactions, exactly-once semantics, producer epoch recovery, authentication, TLS, retention, topic deletion, Protobuf, and JSON Schema.
+MemKafka excludes persistence, replication, transactional IDs, transactional and control batches, transactions, exactly-once semantics, producer epoch recovery, authentication, TLS, retention, topic deletion, Protobuf, and JSON Schema.
 
 The at-least-once guarantee applies only to acknowledged records while the MemKafka process remains running. It intentionally permits duplicate delivery after an unknown Produce outcome and does not imply durability across shutdown. `acks=0` is supported but is outside that guarantee. Automatic and explicit commits retain consumer progress only until MemKafka exits.
 

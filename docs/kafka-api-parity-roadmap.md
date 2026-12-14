@@ -1,6 +1,6 @@
 # Kafka API parity roadmap
 
-> **Snapshot:** 2026-09-02, targeting Apache Kafka 4.3. This is a living compatibility map. Kafka will evolve, and reaching 77/77 API keys would still not prove behavioral parity.
+> **Snapshot:** 2026-12-14, targeting Apache Kafka 4.3. This is a living compatibility map. Kafka will evolve, and reaching 77/77 API keys would still not prove behavioral parity.
 
 ## Executive recommendation
 
@@ -20,7 +20,7 @@ Do not build a KRaft cluster, replica manager, disk log, or multi-process archit
 
 ### Snapshot scorecard
 
-| Measure | Current 2026-09-02 assessment |
+| Measure | Current 2026-12-14 assessment |
 | --- | ---: |
 | Stable API keys in the [Kafka 4.3 protocol table](https://kafka.apache.org/43/design/protocol#api-keys) | 77 |
 | API keys advertised by MemKafka | 19 |
@@ -88,7 +88,7 @@ The manifest and request evidence keep four concepts distinct:
 
 The manifest does not materialize that derived parity target as a separate field. MemKafka advertises only implemented versions, with no gaps. Versions below that floor remain outside the compatibility target even when they appear in the full `kafka43` reference range. A floor may move upward when all pinned clients move forward, but it does not move downward to admit an older client.
 
-The current client floor is Confluent.Kafka 2.15.0, the separate Confluent.Kafka 2.13.2 flow profile, Apache Kafka Java 4.3.1, rskafka 0.6.0, franz-go 1.21.6, and Kafbat UI 1.5.0. These are scenario-specific pins, not promises that every feature in each client is supported. Adding or replacing a client requires recording the API versions it negotiates in its black-box scenarios. A client update that asks for a lower version than the recorded floor fails compatibility review instead of silently expanding the support window downward.
+The current client floor is Confluent.Kafka 2.16.0, the separate Confluent.Kafka 2.13.2 flow profile, Apache Kafka Java 4.4.0, rskafka 0.6.0, franz-go 1.22.4, and Kafbat UI 1.5.1. These are scenario-specific pins, not promises that every feature in each client is supported. Adding or replacing a client requires recording the API versions it negotiates in its black-box scenarios. A client update that asks for a lower version than the recorded floor fails compatibility review instead of silently expanding the support window downward.
 
 Before a new API is advertised, its named current-client or tool scenario runs against the pinned Kafka broker to establish the floor. An API without such evidence remains unadvertised. Existing ranges are implementation inventory, not permanent compatibility promises. The delivered capability-registry cut records actual negotiation and narrows unnecessarily low floors without advertising unimplemented versions through Kafka 4.3’s maximum.
 
@@ -103,7 +103,7 @@ The source of truth for advertised versions is the central runtime capability re
 | Key | API | MemKafka | Kafka 4.3 | Current proven behavior | Important gaps |
 | ---: | --- | --- | --- | --- | --- |
 | 0 | Produce | 7 | 3-13 | Real Java, .NET, Go, and Rust clients append acknowledged ordered records; the flow-profile .NET client proves non-transactional idempotent production. | No transactions/control batches, broker epoch validation, newer flexible versions, or complete modern error surface. |
-| 1 | Fetch | 4 | 4-18 | Real clients fetch ordered batches, seek, repeat uncommitted reads, and use earliest/latest behavior; wire tests cover long-polling and byte limits. | No fetch sessions, topic IDs, current/last-fetched leader epochs, diverging epochs, preferred replicas, or isolation semantics. |
+| 1 | Fetch | 4-10 | 4-18 | Full fetches with log start offset zero, leader epoch checks and Zstandard negotiation. Both .NET clients verify the selected codec and read back compressed batches. | No cached incremental sessions, topic IDs, last-fetched or diverging epochs, preferred replicas, or transactional isolation. |
 | 2 | ListOffsets | 3 | 1-11 | Real clients prove earliest/latest and seeking; wire tests prove unknown-partition errors. | Only timestamps `-2` and `-1`; timestamp lookup is rejected, leader epoch is always `-1`, and newer flexible/topic-ID schemas are absent. |
 | 3 | Metadata | 4-13 | 0-13 | Real clients prove discovery, advertised address, auto-creation, explicit partition counts, and all-topic listing. Java name-based Admin calls compare stable non-zero IDs from CreateTopics, ListTopics, and DescribeTopics; focused Rust and TCP wire tests prove Metadata UUID lookup by name and ID. | No rack data, listener/security semantics, deletion/recreation lifecycle, or realistic cluster changes. |
 | 8 | OffsetCommit | 7 | 2-10 | Real .NET consumers prove automatic/manual commit resume, redelivery without commit, and independent group offsets. | Static membership is rejected; retention timestamp, leader epoch, topic IDs, and newer versions are not implemented. |
@@ -119,8 +119,8 @@ The source of truth for advertised versions is the central runtime capability re
 | 19 | CreateTopics | 4-7 | 2-7 | Real Admin clients create topics, observe partition counts and stable non-zero IDs, and receive `INVALID_REPLICATION_FACTOR`; wire tests cover validation-only and errors. | Custom configs and manual replica assignments are rejected; deletion/recreation lifecycle is absent. |
 | 22 | InitProducerId | 0 | 0-6 | A real idempotent .NET producer obtains an ID and publishes; wire tests prove distinct IDs and transactional-ID rejection. | Non-transactional allocation only, epoch always `0`; no transactional IDs, fencing/recovery, or newer versions. |
 | 32 | DescribeConfigs | 1 | 1-4 | The Kafbat black-box path negotiates the read-only API; wire tests cover known and unknown topic/broker resources. | Successful resources return empty config lists; no synonyms, documentation, config source/sensitivity, or non-empty values. |
-| 60 | DescribeCluster | 2 | 0-2 | Java 4.3.1 `Admin.describeCluster()` proves the cluster ID and matching broker/controller ID; TCP wire tests prove the exact listener-specific advertised host and port. | Historical v0-v1 and security authorization fields are intentionally outside the current window. |
-| 75 | DescribeTopicPartitions | 0 | 0 | Java 4.3.1 transparently follows pagination and observes stable topic IDs and complete ordered partitions. | Topic deletion/recreation and partition growth are not implemented. |
+| 60 | DescribeCluster | 2 | 0-2 | Java 4.4.0 `Admin.describeCluster()` proves the cluster ID and matching broker/controller ID; TCP wire tests prove the exact listener-specific advertised host and port. | Historical v0-v1 and security authorization fields are intentionally outside the current window. |
+| 75 | DescribeTopicPartitions | 0 | 0 | Java 4.4.0 transparently follows pagination and observes stable topic IDs and complete ordered partitions. | Topic deletion/recreation and partition growth are not implemented. |
 
 ### Current architectural strengths to preserve
 
@@ -302,7 +302,7 @@ These APIs do not require a real replica manager or KRaft implementation. They r
 - exercise an exhaustive Rust matrix of every advertised floor and ceiling, every schema-known adjacent typed rejection, and connection-survival paths, plus focused flexible/tagged and rejected-mutation coverage;
 - compare adjacent rejection cases with Kafka 4.3.1's Java request classes and compare normalized unsupported `ApiVersions` header/body observations with a live pinned Kafka broker;
 - keep one atomically updated topic name/UUID catalog, serve Metadata v4-v13 and CreateTopics v4-v7, and expose DescribeCluster v2 plus paginated DescribeTopicPartitions v0;
-- prove that discovery contract through focused Rust state tests, real TCP wire tests, Apache Kafka Java 4.3.1 Admin calls, the 19-API capability manifest, and pinned request evidence.
+- prove that discovery contract through focused Rust state tests, real TCP wire tests, Apache Kafka Java 4.4.0 Admin calls, the 19-API capability manifest, and pinned request evidence.
 
 **Remaining state and semantic work:**
 

@@ -14,5 +14,6 @@
   <ItemGroup>
     <Compile Include="../shared/ImplicitPartitionSelectionAcceptance.cs"
              Link="ImplicitPartitionSelectionAcceptance.cs" />
+    <Compile Include="../shared/RecordBatchAcceptance.cs" Link="RecordBatchAcceptance.cs" />
   </ItemGroup>
 </Project>
