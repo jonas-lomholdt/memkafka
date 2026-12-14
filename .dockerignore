@@ -2,6 +2,10 @@
 .github
 .worktrees
 target
+**/target
+**/bin
+**/obj
+artifacts
 docs
 .DS_Store
 .env

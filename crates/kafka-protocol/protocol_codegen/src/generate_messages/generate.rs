@@ -483,7 +483,7 @@ fn write_size_check<W: Write, T: Display>(
     t: &str,
     msg: &str,
 ) -> Result<(), Error> {
-    writeln!(w, "if {} > std::{}::MAX as usize {{", expr, t)?;
+    writeln!(w, "if {} > {}::MAX as usize {{", expr, t)?;
     writeln!(w, "    bail!({:?}, {});", msg, expr)?;
     writeln!(w, "}}")?;
     Ok(())

@@ -9,6 +9,7 @@ Kafka release: 4.3.1
 Kafka commit: 26b251a451ce941d3d7a55e6487bcb7f16b5ad48
 
 Local patches add offline schema input/output arguments and deterministic ordering and formatting.
+The generator uses primitive MAX constants for Rust 1.100. Only the two buffer gap types used by the record encoder are generated.
 Generated code is third-party Apache-2.0 input transformed by the MIT/Apache-2.0 generator.
 
 ## Regeneration and upgrades
